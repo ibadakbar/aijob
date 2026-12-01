@@ -2,33 +2,31 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
 from agent.models.opportunity import OpportunityRecord, grade_from_score
 
-STACK = {
-    "react",
-    "next",
-    "nextjs",
-    "typescript",
-    "javascript",
-    "nodejs",
-    "node",
-    "express",
-    "supabase",
-    "postgres",
-    "postgresql",
-    "mongodb",
-    "mysql",
-    "tailwind",
-    "redux",
-    "reactnative",
-    "expo",
-    "saas",
-    "fullstack",
-    "aws",
-    "firebase",
-}
+def _profile_stack() -> set[str]:
+    """Skill/title tokens from active dashboard profile (any profession)."""
+    try:
+        from agent.profile.loader import get_active_profile
+
+        p = get_active_profile()
+        out: set[str] = set()
+        for raw in list(p.skills or []) + list(p.target_titles or []) + list(p.keywords or []):
+            t = str(raw or "").casefold().replace(".", "").replace(" ", "")
+            if len(t) >= 2:
+                out.add(t)
+        for tok in re.findall(r"[a-z0-9+#]{2,}", (p.looking_for or "").casefold()):
+            out.add(tok.replace(".", ""))
+        return out
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+# Keep import-time name for older callers; prefer _profile_stack() at score time
+STACK: set[str] = set()
 
 _DEMAND_MARKERS = (
     "hiring",
@@ -56,12 +54,11 @@ def _text_blob(rec: OpportunityRecord) -> str:
 
 
 def _skill_points(blob: str, max_pts: int = 30) -> float:
+    stack = _profile_stack() or STACK
+    if not stack:
+        return max_pts * 0.35  # neutral when profile empty
     compact = blob.replace(".", "").replace(" ", "")
-    hits = sum(1 for s in STACK if s in compact)
-    if "next.js" in blob or "nextjs" in blob:
-        hits += 1
-    if "full stack" in blob or "fullstack" in blob:
-        hits += 1
+    hits = sum(1 for s in stack if s and s in compact)
     return min(max_pts, hits * 4)
 
 

@@ -125,23 +125,25 @@ def _freehire_looking(looking: str, titles: list[str], terms: list[str]) -> str:
 def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
     """Profession-agnostic packs driven only by looking_for / titles / skills / markets."""
     profile = profile or get_active_profile()
+    # Hunt from Looking-for + titles first (skills alone do not start packs)
+    if not ((profile.looking_for or "").strip() or profile.target_titles):
+        return []
     terms = profile.search_terms()
     if not terms:
-        terms = ["job"]
-    titles = profile.target_titles or terms[:3]
-    # Prefer real tech/skill tokens; skip noisy CV filler
+        return []
+    titles = [t for t in (profile.target_titles or []) if str(t).strip()] or terms[:3]
     _skill_skip = {
         "name", "what", "both", "build", "building", "across", "address",
-        "birth", "achieved", "curiosity", "skype", "plai", "akbar", "software",
+        "birth", "achieved", "curiosity", "skype", "software",
         "scalable", "architecture", "performance", "products", "product",
         "scale", "startups", "applications", "apps", "design", "systems",
-        "users", "agencies", "because",
+        "users", "agencies", "because", "personal", "residents", "patients",
     }
     skills = [
         s
-        for s in (profile.skills or terms)
+        for s in (profile.skills or [])
         if str(s).strip() and str(s).casefold() not in _skill_skip and len(str(s)) >= 2
-    ][:8] or terms[:5]
+    ][:8]
     looking = _freehire_looking(
         (profile.looking_for or "").strip(),
         list(titles),
@@ -177,16 +179,19 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
             jobspy_query=_or_query(titles, limit=5),
             notes="From profile.target_titles",
         ),
-        QueryPack(
-            id="profile_skills",
-            label="Skills / keywords",
-            approach="domain",
-            freehire_q=_or_query(skills, limit=5),
-            freehire_extra={**base_extra, "limit": 15},
-            jobspy_query=_or_query(skills, limit=5),
-            notes="From profile.skills",
-        ),
     ]
+    if skills:
+        packs.append(
+            QueryPack(
+                id="profile_skills",
+                label="Skills / keywords",
+                approach="domain",
+                freehire_q=_or_query(skills, limit=5),
+                freehire_extra={**base_extra, "limit": 15},
+                jobspy_query=_or_query(skills, limit=5),
+                notes="From profile.skills",
+            )
+        )
 
     # Market-focused pack (markets go in --country filter; keep q short)
     if profile.markets:

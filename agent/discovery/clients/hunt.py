@@ -1,9 +1,9 @@
-"""Worldwide client hunter — buyers needing React/Next/TS matching the profile.
+"""Worldwide client hunter — buyers matching the active dashboard profile.
 
 Sources (published only, never invent contacts):
 - leads_store.json client / freelance / demand rows
 - leads_cli discover (radar + client-intent prompt → Google/web adapters inside leads engine)
-- Profile skill gate (React / Next / TypeScript / full-stack SaaS)
+- Profile gate from My Agent Setup (any profession)
 """
 
 from __future__ import annotations
@@ -47,10 +47,6 @@ def _default_prompt() -> str:
         )
 
 
-DEFAULT_PROMPT = _default_prompt()
-
-_STACK = ()  # unused fallback; profile keywords take precedence
-
 _DEMAND = (
     "need",
     "looking for",
@@ -62,32 +58,24 @@ _DEMAND = (
     "project",
     "freelance",
     "contract",
-    "developer",
-    "engineer",
     "build",
     "mvp",
 )
 
 
-def _profile_skills() -> list[str]:
+def matches_profile(text: str, skills: list[str] | None = None) -> bool:
+    """Strict match against Looking-for / titles / skills (not noisy keywords)."""
     try:
         from agent.profile.loader import get_active_profile
+        from agent.profile.match import text_matches_profile
 
-        keys = get_active_profile().match_keywords()
-        return keys or ["job"]
+        return text_matches_profile(
+            title=text,
+            description=text,
+            profile=get_active_profile(refresh=True),
+        )
     except Exception:  # noqa: BLE001
-        return ["job"]
-
-
-def matches_profile(text: str, skills: list[str] | None = None) -> bool:
-    blob = (text or "").casefold()
-    skills = skills or _profile_skills()
-    compact = blob.replace(".", "").replace(" ", "")
-    for s in skills:
-        key = s.casefold().replace(".", "").replace(" ", "")
-        if key and len(key) >= 3 and (key in compact or s.casefold() in blob):
-            return True
-    return False
+        return False
 
 
 def _is_clientish(lead: dict[str, Any]) -> bool:
@@ -190,7 +178,8 @@ def harvest_clients_from_store(*, limit: int = 80) -> list[OpportunityRecord]:
     return out
 
 
-def run_leads_cli_client_discover(prompt: str = DEFAULT_PROMPT) -> dict[str, Any]:
+def run_leads_cli_client_discover(prompt: str | None = None) -> dict[str, Any]:
+    prompt = (prompt or "").strip() or _default_prompt()
     """Trigger leads engine client/radar discovery (web adapters inside leads_cli)."""
     try:
         proc = subprocess.run(
@@ -225,14 +214,11 @@ def run_client_discovery(
     *,
     limit: int = 50,
     discover: bool = True,
-    prompt: str = "",
+    prompt: str | None = "",
 ) -> dict[str, Any]:
-    try:
-        from agent.profile.loader import store_for_active
+    from agent.profile.loader import store_for_active
 
-        store = store or store_for_active()
-    except Exception:  # noqa: BLE001
-        store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     prompt = (prompt or "").strip() or _default_prompt()
     engine_start("clients", f"limit={limit} discover={discover}")

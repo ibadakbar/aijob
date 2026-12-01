@@ -247,7 +247,7 @@ def render_my_agent_setup() -> None:
         headline = st.text_input(
             "Headline",
             p.headline,
-            placeholder="e.g. Senior Software Engineer | React & Next.js | Full-Stack",
+            placeholder="e.g. CFO | CMA | Finance Manager   or   Staff Nurse UAE   or   React Engineer",
         )
         industry = st.text_input(
             "Industry (optional)",
@@ -265,19 +265,19 @@ def render_my_agent_setup() -> None:
             "Looking for",
             p.looking_for,
             height=90,
-            placeholder='e.g. Senior React Next.js remote  OR  Staff nurse UAE  OR  Accountant CPA',
+            placeholder="e.g. CFO OR Finance Manager OR CMA accounting   or   Staff Nurse UAE   or   React Next.js",
             help="Write roles/skills you want. Agent builds search packs from this.",
         )
         titles = st.text_input(
             "Target job titles (comma-separated)",
             ", ".join(p.target_titles),
-            placeholder="e.g. Full Stack Developer, Frontend Engineer, React Developer",
+            placeholder="e.g. Chief Financial Officer, Finance Manager, CMA",
         )
         skills = st.text_area(
             "Skills / keywords",
             ", ".join(p.skills),
             height=80,
-            placeholder="e.g. React, Next.js, TypeScript, Node.js, PostgreSQL",
+            placeholder="e.g. accounting, IFRS, Excel, SAP   or   React, TypeScript, Node.js",
         )
         keywords = st.text_input(
             "Extra keywords",

@@ -13,9 +13,16 @@ from typing import Any
 
 import streamlit as st
 
-LS_KEY = "ujfa_workspace_v1"
+LS_KEY_PREFIX = "ujfa_ws_"
+LS_KEY_LEGACY = "ujfa_workspace_v1"
 _MAX_FILE_BYTES = 900_000  # ~0.9 MB each (base64 fits typical 5 MB quota)
 _MAX_TOTAL_BYTES = 3_200_000
+
+
+def _ls_key(slug: str | None = None) -> str:
+    from agent.profile.workspace import get_active_slug, slugify
+
+    return f"{LS_KEY_PREFIX}{slugify(slug or get_active_slug())}"
 
 
 def _js_eval_available() -> bool:
@@ -27,13 +34,17 @@ def _js_eval_available() -> bool:
         return False
 
 
-def _ls_get(*, component_key: str) -> Any:
+def _ls_get(*, component_key: str, slug: str | None = None) -> Any:
     if not _js_eval_available():
         return None
     from streamlit_js_eval import streamlit_js_eval
 
+    key = _ls_key(slug)
     return streamlit_js_eval(
-        js_expressions=f"localStorage.getItem({json.dumps(LS_KEY)})",
+        js_expressions=(
+            f"(localStorage.getItem({json.dumps(key)}) "
+            f"|| localStorage.getItem({json.dumps(LS_KEY_LEGACY)}))"
+        ),
         key=component_key,
     )
 
@@ -43,10 +54,12 @@ def _ls_set(payload: dict[str, Any], *, component_key: str) -> Any:
         return None
     from streamlit_js_eval import streamlit_js_eval
 
+    key = _ls_key(payload.get("slug") if isinstance(payload.get("slug"), str) else None)
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return streamlit_js_eval(
         js_expressions=(
-            f"localStorage.setItem({json.dumps(LS_KEY)}, {json.dumps(raw)}); "
+            f"localStorage.setItem({json.dumps(key)}, {json.dumps(raw)}); "
+            f"localStorage.removeItem({json.dumps(LS_KEY_LEGACY)}); "
             f"{json.dumps('ok')}"
         ),
         key=component_key,

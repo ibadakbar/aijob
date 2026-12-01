@@ -100,15 +100,50 @@ def live_status() -> dict[str, Any]:
     }
 
 
-def start_agent_process() -> dict[str, Any]:
-    """Spawn detached background worker. Idempotent if already running."""
+def _agent_code_mtime() -> float:
+    """Newest mtime under agent/ — used to force worker reload after code fixes."""
+    newest = 0.0
+    root = ROOT / "agent"
+    if not root.is_dir():
+        return newest
+    for p in root.rglob("*.py"):
+        try:
+            newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
+    """Spawn detached background worker.
+
+    Restarts if ``force_restart`` or agent code is newer than process start
+    (so profile filters / universal gates actually load).
+    """
     ROOT.joinpath("logs").mkdir(parents=True, exist_ok=True)
+    did_restart = False
     if is_agent_alive():
-        set_control("run")
         state = load_state()
-        state["status"] = "running"
-        save_state(state)
-        return {"ok": True, "already_running": True, "pid": read_pid()}
+        started = str(state.get("started_at") or "")
+        code_mtime = _agent_code_mtime()
+        stale = False
+        if started:
+            try:
+                started_ts = datetime.fromisoformat(started).timestamp()
+                stale = code_mtime > started_ts + 1
+            except ValueError:
+                stale = True
+        else:
+            stale = True
+        if force_restart or stale:
+            did_restart = True
+            request_stop_agent(force=True)
+            time.sleep(1.2)
+        else:
+            set_control("run")
+            state["status"] = "running"
+            save_state(state)
+            return {"ok": True, "already_running": True, "pid": read_pid()}
 
     set_control("run")
     py = sys.executable
@@ -145,6 +180,7 @@ def start_agent_process() -> dict[str, Any]:
     state = load_state()
     state["status"] = "running"
     state["started_at"] = datetime.now().isoformat()
+    state["code_mtime"] = _agent_code_mtime()
     state["pid"] = real_pid
     save_state(state)
     return {
@@ -152,6 +188,7 @@ def start_agent_process() -> dict[str, Any]:
         "already_running": False,
         "pid": real_pid,
         "alive": pid_is_alive(real_pid),
+        "restarted": did_restart,
     }
 
 
@@ -300,38 +337,98 @@ class AgentRunner:
         state.setdefault("last_runs", {})[key] = datetime.now().isoformat()
         save_state(state)
 
+    def _load_plan(self) -> tuple[Any, dict[str, bool]]:
+        """Refresh store + profile and return (profile, plan_engines)."""
+        from agent.profile.loader import get_active_profile, store_for_active
+        from agent.profile.match import plan_engines
+
+        self.store = store_for_active()
+        profile = get_active_profile(refresh=True)
+        return profile, plan_engines(profile)
+
     def run_once(self, engine: str = "all") -> dict[str, Any]:
         # Re-bind workbook + profile workspace each cycle (Setup may have changed)
+        profile = None
+        plan: dict[str, bool] = {
+            "ready": False,
+            "software": False,
+            "jobs": False,
+            "jobs_volume": False,
+            "ats": False,
+            "leads_bridge": False,
+            "leads_ingest": False,
+            "clients": False,
+            "founders": False,
+            "recruiters": False,
+            "agencies": False,
+            "enrichment": False,
+        }
         try:
-            from agent.profile.loader import get_active_profile, store_for_active
-
-            self.store = store_for_active()
-            get_active_profile(refresh=True)
+            profile, plan = self._load_plan()
         except Exception:  # noqa: BLE001
             pass
         self.store.ensure_workbook()
-        results: dict[str, Any] = {}
+        results: dict[str, Any] = {"engine_plan": plan}
         # Always enforce 3-month ceiling on existing Excel rows
         try:
             results["expire_stale"] = self.store.expire_stale_opportunities(backup=False)
         except Exception as exc:  # noqa: BLE001
             self.log.warning("expire_stale failed: %s", exc)
             results["expire_stale"] = {"ok": False, "error": str(exc)}
+        # Drop rows that no longer match Looking-for (e.g. SE noise after finance CV)
+        try:
+            from agent.profile.match import record_matches_profile, profile_is_ready
+
+            if profile is not None and profile_is_ready(profile):
+                rows = self.store.load_all_opportunities()
+                keep = [r for r in rows if record_matches_profile(r, profile)]
+                if len(keep) < len(rows):
+                    self.store.clear_all_opportunity_rows()
+                    if keep:
+                        self.store.upsert_opportunities(
+                            keep, history_summary="auto-purge profile_mismatch"
+                        )
+                    results["profile_purge"] = {
+                        "removed": len(rows) - len(keep),
+                        "kept": len(keep),
+                    }
+                    self.log.info(
+                        "Purged %s profile-mismatch rows (kept %s)",
+                        len(rows) - len(keep),
+                        len(keep),
+                    )
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("profile purge failed: %s", exc)
+
         jobs_cfg = self._engines.get("jobs") or {}
-        if engine in ("all", "jobs") and self._engine_on("jobs", True):
-            self.log.info("Running intelligent multi-strategy job discovery")
+        if engine in ("all", "jobs") and self._engine_on("jobs", True) and plan.get("jobs"):
+            self.log.info(
+                "Running job discovery (software=%s volume=%s)",
+                plan.get("software"),
+                plan.get("jobs_volume"),
+            )
             results["jobs"] = run_job_discovery(
                 self.store,
                 limit=int(jobs_cfg.get("limit", 30)),
                 since=str(jobs_cfg.get("since", "3d")),
-                volume=bool(jobs_cfg.get("volume", True)),
+                volume=bool(jobs_cfg.get("volume", True)) if plan.get("jobs_volume") else False,
                 packs_per_cycle=int(jobs_cfg.get("packs_per_cycle", 3)),
                 freehire_timeout=int(jobs_cfg.get("freehire_timeout", 90)),
+                jobspy_timeout=int(jobs_cfg.get("jobspy_timeout", 240)),
+                google_dork=bool(jobs_cfg.get("google_dork", True)),
+                google_dork_timeout=int(jobs_cfg.get("google_dork_timeout", 120)),
                 visa_fast_timeout=int(jobs_cfg.get("visa_fast_timeout", 240)),
                 visa_volume_timeout=int(jobs_cfg.get("visa_volume_timeout", 420)),
                 board_timeout=int(jobs_cfg.get("board_timeout", 300)),
             )
-        if engine in ("all", "ats", "jobs") and self._engine_on("companies", True):
+        elif engine in ("all", "jobs"):
+            results["jobs"] = {"ok": True, "skipped": True, "reason": "profile_not_ready"}
+
+        if (
+            plan.get("ats")
+            and engine in ("all", "ats", "jobs")
+            and self._engine_on("companies", True)
+        ):
             self.log.info("Running ATS/careers deep crawl")
             results["ats"] = run_ats_deep_crawl(
                 self.store,
@@ -339,41 +436,67 @@ class AgentRunner:
                 since=str((self._engines.get("companies") or {}).get("since", "7d")),
                 harvest=bool((self._engines.get("companies") or {}).get("harvest", False)),
             )
-        if engine in ("all", "leads") and self._engine_on("leads_bridge", True):
+        elif engine in ("all", "ats", "jobs"):
+            results["ats"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if (
+            plan.get("leads_bridge")
+            and engine in ("all", "leads")
+            and self._engine_on("leads_bridge", True)
+        ):
             self.log.info("Running leads bridge")
-            prompt = str(
-                (self._engines.get("leads_bridge") or {}).get("prompt")
-                or (
-                    "Find React OR Next.js OR TypeScript full-stack SaaS roles "
-                    "remote-international or visa sponsorship for DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK. "
-                    "Include New Zealand. Exclude India / Bangalore / Mumbai roles."
-                )
-            )
+            # Empty YAML prompt → profile-based default in run_leads_discover
+            cfg_prompt = str((self._engines.get("leads_bridge") or {}).get("prompt") or "").strip()
+            prompt = cfg_prompt or None
             results["leads_discover"] = run_leads_discover(prompt=prompt, store=self.store)
-            results["leads_ingest"] = ingest_leads_store(self.store)
-        if engine in ("all", "clients") and self._engine_on("clients", True):
+            if plan.get("leads_ingest"):
+                results["leads_ingest"] = ingest_leads_store(self.store)
+        elif engine in ("all", "leads"):
+            results["leads"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if plan.get("clients") and engine in ("all", "clients") and self._engine_on("clients", True):
             self.log.info("Running client hunter")
             ccfg = self._engines.get("clients") or {}
             results["clients"] = run_client_discovery(
                 self.store,
                 limit=int(ccfg.get("limit", 50)),
                 discover=bool(ccfg.get("discover", True)),
-                prompt=str(ccfg.get("prompt") or ""),
+                prompt=str(ccfg.get("prompt") or "") or None,
             )
-        if engine in ("all", "founders") and self._engine_on("founders", True):
+        elif engine in ("all", "clients"):
+            results["clients"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if plan.get("founders") and engine in ("all", "founders") and self._engine_on("founders", True):
             results["founders"] = run_founder_discovery(self.store)
-        if engine in ("all", "recruiters") and self._engine_on("recruiters", True):
+        elif engine in ("all", "founders"):
+            results["founders"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if (
+            plan.get("recruiters")
+            and engine in ("all", "recruiters")
+            and self._engine_on("recruiters", True)
+        ):
             results["recruiters"] = run_recruiter_discovery(self.store)
-        if engine in ("all", "agencies") and self._engine_on("agencies", True):
+        elif engine in ("all", "recruiters"):
+            results["recruiters"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if plan.get("agencies") and engine in ("all", "agencies") and self._engine_on("agencies", True):
             results["agencies"] = run_agency_discovery(self.store)
-        if engine in ("all", "enrichment", "enrich") and self._engine_on("enrichment", True):
+        elif engine in ("all", "agencies"):
+            results["agencies"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+
+        if (
+            plan.get("enrichment")
+            and engine in ("all", "enrichment", "enrich")
+            and self._engine_on("enrichment", True)
+        ):
             self.log.info("Running public contact-chain enrichment")
             ecfg = self._engines.get("enrichment") or {}
             results["enrichment"] = run_contact_chain_enrichment(
                 self.store,
                 limit=int(ecfg.get("limit", 20)),
             )
-        if engine in ("all", "ingest_only"):
+        if engine in ("all", "ingest_only") and plan.get("leads_ingest"):
             results["leads_ingest"] = ingest_leads_store(self.store)
         return results
 
@@ -444,6 +567,12 @@ class AgentRunner:
 
             state = load_state()
             state["status"] = "running"
+            try:
+                _profile, plan = self._load_plan()
+            except Exception:  # noqa: BLE001
+                plan = {"jobs": True, "jobs_volume": False, "ats": False, "leads_ingest": False,
+                        "clients": False, "founders": False, "recruiters": False,
+                        "agencies": False, "enrichment": True}
             jcfg = self._engines.get("jobs") or {}
 
             def _jobs_worker():
@@ -451,9 +580,12 @@ class AgentRunner:
                     self.store,
                     limit=int(jcfg.get("limit", 30)),
                     since=str(jcfg.get("since", "3d")),
-                    volume=bool(jcfg.get("volume", True)),
+                    volume=bool(jcfg.get("volume", True)) if plan.get("jobs_volume") else False,
                     packs_per_cycle=int(jcfg.get("packs_per_cycle", 3)),
                     freehire_timeout=int(jcfg.get("freehire_timeout", 90)),
+                    jobspy_timeout=int(jcfg.get("jobspy_timeout", 240)),
+                    google_dork=bool(jcfg.get("google_dork", True)),
+                    google_dork_timeout=int(jcfg.get("google_dork_timeout", 120)),
                     visa_fast_timeout=int(jcfg.get("visa_fast_timeout", 240)),
                     visa_volume_timeout=int(jcfg.get("visa_volume_timeout", 420)),
                     board_timeout=int(jcfg.get("board_timeout", 300)),
@@ -467,17 +599,20 @@ class AgentRunner:
                     limit=int(ecfg.get("limit", 20)),
                 )
 
-            workers = [
-                ("jobs", self.intervals["jobs"], "jobs", _jobs_worker),
-                ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store)),
-                ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store)),
-                ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(self.store, discover=False)),
-                ("founders", self.intervals["founders"], "founders", lambda: run_founder_discovery(self.store)),
-                ("recruiters", self.intervals["recruiters"], "recruiters", lambda: run_recruiter_discovery(self.store)),
-                ("agencies", self.intervals["agencies"], "agencies", lambda: run_agency_discovery(self.store)),
-                ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", _enrich_worker),
+            # Same gates as run_once — finance/nurse profiles skip SE firehoses
+            workers: list[tuple[str, int, str, Any, bool]] = [
+                ("jobs", self.intervals["jobs"], "jobs", _jobs_worker, bool(plan.get("jobs"))),
+                ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store), bool(plan.get("ats"))),
+                ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store), bool(plan.get("leads_ingest"))),
+                ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(self.store, discover=False), bool(plan.get("clients"))),
+                ("founders", self.intervals["founders"], "founders", lambda: run_founder_discovery(self.store), bool(plan.get("founders"))),
+                ("recruiters", self.intervals["recruiters"], "recruiters", lambda: run_recruiter_discovery(self.store), bool(plan.get("recruiters"))),
+                ("agencies", self.intervals["agencies"], "agencies", lambda: run_agency_discovery(self.store), bool(plan.get("agencies"))),
+                ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", _enrich_worker, bool(plan.get("enrichment"))),
             ]
-            for key, interval, eng_name, fn in workers:
+            for key, interval, eng_name, fn, allowed in workers:
+                if not allowed:
+                    continue
                 if not self._engine_on(
                     eng_name,
                     eng_name

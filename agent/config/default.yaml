@@ -40,16 +40,16 @@ engines:
     intelligent: true         # multi-strategy + rotating keyword packs
     packs_per_cycle: 3        # freehire packs rotated each jobs cycle
     freehire_timeout: 90
-    visa_fast_timeout: 240    # ATS+Arbeitnow only
-    visa_volume_timeout: 420  # JobSpy pack (capped; was hanging at 900s)
+    jobspy_timeout: 240       # Indeed/LinkedIn via JobSpy (any profession)
+    google_dork: true         # site: LinkedIn/Indeed/ATS dorks (any profession)
+    google_dork_timeout: 120
+    visa_fast_timeout: 240    # ATS+Arbeitnow only (software profiles)
+    visa_volume_timeout: 420  # JobSpy+RemoteOK volume (software; capped)
     board_timeout: 300
   leads_bridge:
     enabled: true
-    prompt: >-
-      Find React OR Next.js OR TypeScript full-stack SaaS roles remote-international
-      or visa sponsorship for DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK. Include New Zealand.
-      Exclude India / Bangalore / Mumbai / Hyderabad / India-only roles.
-      Prefer worldwide / from-anywhere / EOR / will-sponsor language.
+    # Empty → built from My Agent Setup Looking-for / titles (any profession)
+    prompt: ""
   companies:
     enabled: true
     since: "7d"
@@ -60,12 +60,8 @@ engines:
     discover: true
     limit: 50
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
-    prompt: >-
-      Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK (and remote-international
-      into those) that need a React OR Next.js OR TypeScript OR full-stack SaaS developer
-      (freelance, contract, or project). Prefer published email or phone. Include New Zealand.
-      Use public sources: Hacker News, RemoteOK, Remotive, YC. Exclude India / Bangalore / Mumbai.
-      Skip Upwork/Fiverr login walls — only public pages.
+    # Empty → built from active UserProfile
+    prompt: ""
   founders:
     enabled: true
   recruiters:

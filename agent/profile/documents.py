@@ -249,7 +249,7 @@ def _extract_identity(text: str) -> dict[str, str]:
     }
 
 
-def suggest_from_text(text: str, *, max_skills: int = 40) -> dict[str, Any]:
+def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
     """Heuristic identity + titles/skills/looking_for from document text."""
     text = (text or "").strip()
     empty = {
@@ -273,11 +273,17 @@ def suggest_from_text(text: str, *, max_skills: int = 40) -> dict[str, Any]:
     identity = _extract_identity(text)
 
     titles = []
-    for m in _TITLE_HINTS.finditer(text[:4000]):
+    # Prefer Experience / Summary region for role titles
+    exp_m = re.search(
+        r"(?is)(experience|employment|work history|professional experience)\s*(.+?)(?=\n\s*(education|skills|projects|certifications)\b|$)",
+        text[:8000],
+    )
+    title_blob = (exp_m.group(2) if exp_m else text)[:4000]
+    for m in _TITLE_HINTS.finditer(title_blob):
         t = re.sub(r"\s+", " ", m.group(0)).strip()
         if t and t.casefold() not in {x.casefold() for x in titles}:
             titles.append(t)
-        if len(titles) >= 8:
+        if len(titles) >= 6:
             break
 
     stop = {
@@ -290,15 +296,22 @@ def suggest_from_text(text: str, *, max_skills: int = 40) -> dict[str, Any]:
         "profile", "objective", "references", "email", "phone", "linkedin",
         "github", "http", "https", "www", "stack", "full", "senior", "junior",
         "engineer", "developer", "manager", "specialist", "analyst", "consultant",
+        "achieved", "curiosity", "across", "address", "because", "building",
+        "applications", "products", "systems", "users", "personal", "residents",
     }
-    # Don't treat person's name tokens as skills
     name_parts = {
         p.casefold()
         for p in re.split(r"\s+", identity.get("name") or "")
         if len(p) >= 2
     }
+    # Prefer Skills section tokens when present
+    skills_sec = re.search(
+        r"(?is)\bskills\b[:\s]*(.+?)(?=\n\s*(experience|education|projects|certifications|languages)\b|$)",
+        text[:6000],
+    )
+    skill_src = skills_sec.group(1) if skills_sec else text[:3000]
     counts: dict[str, int] = {}
-    for tok in _TOKEN_RE.findall(text):
+    for tok in _TOKEN_RE.findall(skill_src):
         low = tok.casefold()
         if low in stop or low in name_parts or len(low) < 2:
             continue
@@ -320,17 +333,13 @@ def suggest_from_text(text: str, *, max_skills: int = 40) -> dict[str, Any]:
             continue
         if "@" in t or "://" in t or ".com" in low or ".app" in low or "/" in t:
             continue
+        if low.isalpha() and len(low) <= 3:
+            continue
         skills.append(t)
         if len(skills) >= max_skills:
             break
 
-    # Drop ultra-short / fragment titles
-    title_skip = {"full stack", "full-stack", "software engineer", "software developer"}
-    titles = [
-        t
-        for t in titles
-        if len(t.split()) >= 2 and t.casefold() not in title_skip
-    ]
+    titles = [t for t in titles if len(t.split()) >= 2]
 
     looking = ""
     if identity.get("headline"):
@@ -345,7 +354,7 @@ def suggest_from_text(text: str, *, max_skills: int = 40) -> dict[str, Any]:
         "titles": titles,
         "skills": skills,
         "looking_for": looking,
-        "keywords": skills[:15],
+        "keywords": skills[:12],
     }
 
 
@@ -384,7 +393,7 @@ def apply_suggestions_to_profile(
     # Cap noisy CV token dumps — keep hunt queries tight
     _junk = {
         "name", "what", "both", "build", "building", "across", "address", "birth",
-        "achieved", "curiosity", "skype", "akbar", "because", "software", "users",
+        "achieved", "curiosity", "skype", "because", "software", "users",
         "product", "products", "apps", "applications", "systems", "design",
         "performance", "architecture", "scalable", "scale", "startups", "agencies",
     }

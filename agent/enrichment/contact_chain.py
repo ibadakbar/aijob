@@ -30,6 +30,7 @@ from agent.quality.contact_ladder import (
 )
 from agent.scoring.scores import score_opportunity
 from agent.storage.excel_store import ExcelStore
+from agent.profile.loader import store_for_active
 
 log = logging.getLogger("opportunity_agent")
 
@@ -510,7 +511,7 @@ def run_contact_chain_enrichment(
     types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter"),
 ) -> dict[str, Any]:
     """Enrich Excel rows missing email/phone via public page chain."""
-    store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     rows = store.load_all_opportunities()
     ranked: list[tuple[int, OpportunityRecord]] = []

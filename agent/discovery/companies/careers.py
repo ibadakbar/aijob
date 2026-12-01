@@ -13,6 +13,7 @@ from agent.discovery.jobs.ingest import job_dict_to_record
 from agent.models.opportunity import now_discovered
 from agent.quality.pipeline import apply_quality_gates
 from agent.storage.excel_store import ExcelStore
+from agent.profile.loader import store_for_active
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -28,7 +29,7 @@ def run_ats_deep_crawl(
 
     Optional weekly harvest_boards refresh of ATS slugs (greenhouse/ashby/lever).
     """
-    store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     out: dict[str, Any] = {"ok": True}
 

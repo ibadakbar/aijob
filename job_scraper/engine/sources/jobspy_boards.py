@@ -1,12 +1,12 @@
 """JobSpy board-volume bridge (Indeed / LinkedIn / Glassdoor / ZipRecruiter / …).
 
 Requires optional dependency: ``pip install python-jobspy``
-Inspired by speedyapply/JobSpy + kbwhodat/jobdrop coverage (consumer boards).
+Inspired by speedyapply/JobSpy + sankeer28/Job-API (search_term–driven boards).
 
-Depth model (two sweeps):
-  1. Worldwide — Indeed multi-country, remote + visa/relocation language.
-  2. Pakistan — Indeed PK, any workplace (onsite / hybrid / remote).
-Plus one multi-site (Indeed+LinkedIn+Glassdoor) remote pass for LinkedIn/Glassdoor depth.
+Modes:
+  * ``profile_mode=True`` — queries come from Looking-for / titles (any profession);
+    software title filter OFF; Pakistan uses the same queries.
+  * default (legacy volume) — software-oriented fallback queries when none passed.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from ..normalize import detect_country, detect_workplace, strip_html, title_matc
 from ..sponsorship import classify_sponsorship
 from .base import FetchResult, SourceAdapter, SourceMeta
 
-# Target-geo Indeed hosts for remote / visa / relocation depth (Ibad profile).
+# Target-geo Indeed hosts for remote / visa / relocation depth.
 WORLDWIDE_INDEED_COUNTRIES = [
     "USA",
     "UK",
@@ -37,8 +37,17 @@ WORLDWIDE_INDEED_COUNTRIES = [
     "Qatar",
 ]
 
-# Worldwide: remote OR sponsorship / relocation / hire-anywhere language.
-# Rotated/expanded for Ibad stack (React/Next/TS/SaaS/Shopify/AI).
+# Compact country set for profile-mode (faster; Job-API style).
+PROFILE_INDEED_COUNTRIES = [
+    "USA",
+    "UK",
+    "Canada",
+    "Germany",
+    "UAE",
+    "Australia",
+]
+
+# Legacy software fallbacks when visa_discover --volume calls JobSpy with no queries.
 WORLDWIDE_QUERIES = [
     'React OR Next.js OR "full stack" TypeScript remote',
     'React (Node OR TypeScript) ("visa sponsorship" OR relocation OR "work from anywhere" OR worldwide OR "hire globally")',
@@ -49,7 +58,6 @@ WORLDWIDE_QUERIES = [
     '(OpenAI OR LLM OR "AI-powered") (React OR Next.js OR TypeScript) (remote OR "from anywhere")',
 ]
 
-# Pakistan: any workplace mode — no remote-only filter.
 PAKISTAN_QUERIES = [
     'React OR Next.js OR "full stack" OR MERN OR TypeScript',
     '"software engineer" OR "web developer" OR "frontend" OR "fullstack" (React OR Node)',
@@ -79,10 +87,11 @@ class JobSpyBoardsSource(SourceAdapter):
         hours_old: int = 336,
         results_wanted: int = 25,
         country_indeed: str = "USA",
-        role_filter: bool = True,
+        role_filter: bool | None = None,
         max_jobs: int = 180,
         worldwide_countries: list[str] | None = None,
         pakistan: bool = True,
+        profile_mode: bool = False,
         **_: Any,
     ) -> FetchResult:
         try:
@@ -93,6 +102,10 @@ class JobSpyBoardsSource(SourceAdapter):
                 errors=["jobspy not installed — pip install python-jobspy"],
                 meta={"installed": False},
             )
+
+        # Universal (Job-API style): title queries in, no software-title ban.
+        if role_filter is None:
+            role_filter = not profile_mode
 
         jobs: list[NormalizedJob] = []
         errors: list[str] = []
@@ -227,9 +240,25 @@ class JobSpyBoardsSource(SourceAdapter):
                 }
             )
 
-        ww_countries = worldwide_countries or WORLDWIDE_INDEED_COUNTRIES
-        ww_queries = queries or WORLDWIDE_QUERIES
-        multi_sites = sites or ["indeed", "linkedin", "glassdoor"]
+        if profile_mode:
+            ww_countries = worldwide_countries or PROFILE_INDEED_COUNTRIES
+            if not queries:
+                return FetchResult(
+                    jobs=[],
+                    errors=["profile_mode requires queries (Looking-for / titles)"],
+                    meta={"installed": True, "profile_mode": True, "count": 0},
+                )
+            ww_queries = queries
+            # Cap query×country explosion for agent cycles
+            ww_queries = ww_queries[:3]
+            ww_countries = ww_countries[:6]
+            multi_sites = sites or ["indeed", "linkedin"]
+            pk_queries = ww_queries
+        else:
+            ww_countries = worldwide_countries or WORLDWIDE_INDEED_COUNTRIES
+            ww_queries = queries or WORLDWIDE_QUERIES
+            multi_sites = sites or ["indeed", "linkedin", "glassdoor"]
+            pk_queries = queries or PAKISTAN_QUERIES
 
         # Reserve room for Pakistan so WW volume cannot starve the local sweep.
         pk_budget = min(50, max(25, max_jobs // 4)) if pakistan else 0
@@ -242,7 +271,7 @@ class JobSpyBoardsSource(SourceAdapter):
             for loc in PAKISTAN_LOCATIONS:
                 if not _under(pk_budget):
                     break
-                for query in PAKISTAN_QUERIES:
+                for query in pk_queries:
                     if not _under(pk_budget):
                         break
                     _run(
@@ -251,13 +280,13 @@ class JobSpyBoardsSource(SourceAdapter):
                         loc=loc,
                         remote=False,
                         country="Pakistan",
-                        wanted=max(results_wanted, 30),
+                        wanted=max(results_wanted, 30 if not profile_mode else 15),
                         sweep="pakistan_any_mode",
                         force_country="PK",
                         cap=pk_budget,
                     )
 
-        # --- Sweep 2: Indeed-only multi-country remote / visa / relocation ---
+        # --- Sweep 2: Indeed-only multi-country remote ---
         for country in ww_countries:
             if not _under(max_jobs):
                 break
@@ -268,24 +297,24 @@ class JobSpyBoardsSource(SourceAdapter):
                     site_list=["indeed"],
                     query=query,
                     loc=location or "Remote",
-                    remote=True,
+                    remote=is_remote if profile_mode else True,
                     country=country,
                     wanted=results_wanted,
-                    sweep="worldwide_remote_visa",
+                    sweep="worldwide_remote_visa" if not profile_mode else "profile_indeed",
                     cap=max_jobs,
                 )
 
-        # --- Sweep 3: one multi-site remote pass (LinkedIn + Glassdoor + Indeed) ---
-        for query in ww_queries[:2]:
+        # --- Sweep 3: multi-site remote pass (LinkedIn + Indeed [+ Glassdoor]) ---
+        for query in ww_queries[: 2 if not profile_mode else 1]:
             if not _under(max_jobs):
                 break
             _run(
                 site_list=multi_sites,
                 query=query,
                 loc=location or "Remote",
-                remote=True,
+                remote=is_remote if profile_mode else True,
                 country=country_indeed or "USA",
-                wanted=max(results_wanted, 30),
+                wanted=max(results_wanted, 30 if not profile_mode else 20),
                 sweep="multisite_remote",
                 cap=max_jobs,
             )
@@ -295,6 +324,8 @@ class JobSpyBoardsSource(SourceAdapter):
             errors=errors,
             meta={
                 "installed": True,
+                "profile_mode": profile_mode,
+                "role_filter": role_filter,
                 "sites": multi_sites,
                 "worldwide_countries": ww_countries,
                 "pakistan": pakistan,

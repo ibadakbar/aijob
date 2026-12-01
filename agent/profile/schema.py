@@ -131,11 +131,6 @@ def migrate_from_legacy_yaml_and_candidate(
     markets = [str(m) for m in (y.get("markets") or [])]
     exclude = [str(m) for m in (y.get("exclude_markets") or ["India"])]
     name = str(c.get("name") or "")
-    looking = ""
-    titles: list[str] = []
-    if skills and any("react" in s.casefold() for s in skills):
-        looking = "React OR Next.js OR TypeScript full-stack SaaS roles"
-        titles = ["Full Stack Developer", "Frontend Engineer", "Software Engineer"]
     return UserProfile(
         name=name,
         email=str(c.get("email") or ""),
@@ -145,13 +140,13 @@ def migrate_from_legacy_yaml_and_candidate(
         portfolio=str(c.get("portfolio") or ""),
         location=str(c.get("location") or ""),
         headline=str(c.get("headline") or ""),
-        looking_for=looking,
-        target_titles=titles,
+        looking_for="",
+        target_titles=[],
         skills=skills,
-        markets=markets or ["Worldwide remote"],
+        markets=markets or [],
         exclude_markets=exclude,
         work_modes=["remote"],
-        mobility=MOBILITY_REMOTE_INTERNATIONAL if skills else MOBILITY_FLEXIBLE,
-        require_visa_sponsorship=bool(skills),
+        mobility=MOBILITY_FLEXIBLE,
+        require_visa_sponsorship=False,
         allow_relocation=True,
     )

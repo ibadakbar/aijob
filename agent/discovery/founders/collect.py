@@ -12,6 +12,7 @@ from agent.quality.contact_ladder import apply_contact_ladder_to_record
 from agent.quality.pipeline import apply_quality_gates
 from agent.scoring.scores import score_client
 from agent.storage.excel_store import ExcelStore
+from agent.profile.loader import store_for_active
 
 ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
@@ -105,7 +106,7 @@ def _founder_records_from_lead(lead: dict[str, Any]) -> list[OpportunityRecord]:
 
 
 def run_founder_discovery(store: ExcelStore | None = None, *, limit: int = 40) -> dict[str, Any]:
-    store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     if not LEADS_STORE.is_file():
         return {"ok": True, "fetched": 0, "note": "no leads_store"}

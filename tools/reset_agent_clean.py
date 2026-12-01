@@ -10,13 +10,10 @@ import json
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-from agent.profile.schema import empty_profile
-from agent.profile.workspace import WORKSPACES, ACTIVE_FILE, set_active_slug, workspace_dir
-from agent.storage.excel_store import ExcelStore
 
 
 def _wipe_personal_library() -> None:
@@ -47,15 +44,38 @@ def _wipe_personal_library() -> None:
                 p.unlink(missing_ok=True)
 
 
-def main() -> int:
-    _wipe_personal_library()
+def reset_to_clean(*, wipe_library: bool = True, stop_agent: bool = True) -> dict[str, Any]:
+    """Wipe workspaces, Excel, profile, agent state → empty default workspace.
 
-    # Remove all workspaces
+    Safe to call from the dashboard Clean button.
+    """
+    from agent.profile.schema import empty_profile
+    from agent.profile.workspace import ACTIVE_FILE, WORKSPACES, set_active_slug, workspace_dir
+    from agent.storage.excel_store import ExcelStore
+
+    stopped = None
+    if stop_agent:
+        try:
+            from agent.scheduler.runner import request_stop_agent
+
+            stopped = request_stop_agent(force=True)
+        except Exception as exc:  # noqa: BLE001
+            stopped = {"ok": False, "error": str(exc)}
+
+    if wipe_library:
+        _wipe_personal_library()
+
+    # Legacy root Excel (pre-workspace)
+    legacy_xlsx = ROOT / "data" / "opportunities.xlsx"
+    legacy_lock = ROOT / "data" / "opportunities.lock"
+    for p in (legacy_xlsx, legacy_lock):
+        if p.is_file():
+            p.unlink(missing_ok=True)
+
     if WORKSPACES.is_dir():
         shutil.rmtree(WORKSPACES)
     WORKSPACES.mkdir(parents=True, exist_ok=True)
 
-    # Fresh default workspace
     set_active_slug("default")
     ws = workspace_dir("default")
     prof = empty_profile()
@@ -67,14 +87,23 @@ def main() -> int:
         encoding="utf-8",
     )
 
+    # Clear in-process profile cache if loaded
+    try:
+        from agent.profile import loader as _loader
+
+        _loader._CACHE.clear()
+        _loader._CACHE_MTIME.clear()
+    except Exception:  # noqa: BLE001
+        pass
+
     store = ExcelStore(
         path=ws / "opportunities.xlsx",
         lock_path=ws / "opportunities.lock",
     )
     store.ensure_workbook()
 
-    # Clear agent runtime state (keep log files but reset search streak)
     logs = ROOT / "logs"
+    cleared_logs: list[str] = []
     for name in (
         "agent_search_state.json",
         "agent_state.json",
@@ -84,16 +113,29 @@ def main() -> int:
         p = logs / name
         if p.is_file():
             p.unlink(missing_ok=True)
+            cleared_logs.append(name)
 
     ACTIVE_FILE.write_text(
         json.dumps({"slug": "default", "nickname": "default"}, indent=2),
         encoding="utf-8",
     )
 
+    return {
+        "ok": True,
+        "workspace": str(ws),
+        "workbook": str(store.path),
+        "agent_stopped": stopped,
+        "cleared_logs": cleared_logs,
+        "profile": "empty",
+    }
+
+
+def main() -> int:
+    summary = reset_to_clean()
     print("Clean reset OK")
-    print(f"  workspace: {ws}")
+    print(f"  workspace: {summary['workspace']}")
     print(f"  profile: empty (fill My Agent Setup)")
-    print(f"  workbook: {store.path}")
+    print(f"  workbook: {summary['workbook']}")
     return 0
 
 

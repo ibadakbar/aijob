@@ -63,7 +63,23 @@ def apply_quality_gates(
         "drop_path": 0,
         "drop_inferred_email": 0,
         "drop_no_signal": 0,
+        "drop_profile": 0,
     }
+
+    # Active My Agent Setup profile — drop mismatched professions (fail closed if ready)
+    profile = None
+    profile_ready = False
+    match_fn = None
+    match_load_error = False
+    try:
+        from agent.profile.loader import get_active_profile
+        from agent.profile.match import profile_is_ready, record_matches_profile
+
+        profile = get_active_profile(refresh=True)
+        profile_ready = profile_is_ready(profile)
+        match_fn = record_matches_profile
+    except Exception:  # noqa: BLE001
+        match_load_error = True
 
     for rec in records:
         url = (rec.source_url or "").rstrip("/")
@@ -72,6 +88,34 @@ def apply_quality_gates(
 
         # Infer posted date (LinkedIn snowflake / "4mo") before age + dedupe checks
         enrich_posted_date(rec)
+
+        if profile_ready:
+            if match_fn is None or match_load_error:
+                counts["drop_profile"] += 1
+                result.dropped.append(
+                    {
+                        "company": rec.company,
+                        "title": rec.role_or_title,
+                        "reason": "profile_match_unavailable",
+                        "url": url,
+                    }
+                )
+                continue
+            try:
+                ok = bool(match_fn(rec, profile))
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                counts["drop_profile"] += 1
+                result.dropped.append(
+                    {
+                        "company": rec.company,
+                        "title": rec.role_or_title,
+                        "reason": "profile_mismatch",
+                        "url": url,
+                    }
+                )
+                continue
 
         # Hard geo block — no India / India-primary listings
         geo_why = geo_drop_reason(rec)

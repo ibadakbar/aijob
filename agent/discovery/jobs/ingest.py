@@ -1,10 +1,11 @@
 """Multi-strategy intelligent job discovery → Excel.
 
 Approaches (rotated each cycle):
-  1. freehire — fast API + rotating keyword packs
-  2. visa_discover (ATS+Arbeitnow) — medium, Path A/B classified
-  3. visa_discover --volume — JobSpy/RemoteOK/WWR (heavier, every Nth cycle)
-  4. board_scrape — owned ATS deep crawl (optional light pass)
+  1. freehire — Looking-for / title packs (any profession)
+  2. JobSpy Indeed+LinkedIn — same queries (Job-API style; any profession)
+  3. Google dorks (site: LinkedIn/Indeed/ATS) — any profession
+  4. visa_discover ATS+Arbeitnow+RemoteOK — software profiles only
+  5. visa_discover --volume / board_scrape — software volume only
 
 Never blocks the agent loop on a single 15-minute legacy scrape.
 """
@@ -33,12 +34,28 @@ from agent.scoring.scores import score_job
 from agent.storage.excel_store import ExcelStore
 
 ROOT = Path(__file__).resolve().parents[3]
-STATE_PATH = ROOT / "logs" / "agent_search_state.json"
+def _search_state_path() -> Path:
+    """Per-workspace search cursor (finance vs software must not share dry-streak)."""
+    try:
+        from agent.profile.workspace import workspace_dir
+
+        return workspace_dir() / "agent_search_state.json"
+    except Exception:  # noqa: BLE001
+        return ROOT / "logs" / "agent_search_state.json"
+
+
+STATE_PATH = ROOT / "logs" / "agent_search_state.json"  # legacy fallback path
 log = logging.getLogger("opportunity_agent")
 
 
 def _load_search_state() -> dict[str, Any]:
-    if STATE_PATH.is_file():
+    path = _search_state_path()
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    if STATE_PATH.is_file() and path != STATE_PATH:
         try:
             return json.loads(STATE_PATH.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
@@ -52,10 +69,11 @@ def _load_search_state() -> dict[str, Any]:
 
 
 def _save_search_state(state: dict[str, Any]) -> None:
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE_PATH.with_suffix(".tmp")
+    path = _search_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    tmp.replace(STATE_PATH)
+    tmp.replace(path)
 
 
 def _run_cmd(
@@ -174,6 +192,107 @@ def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any
         return rows
     except Exception as exc:  # noqa: BLE001
         scrape_done("board_scrape", error=str(exc))
+        raise
+
+
+def _jobspy_profile_search(
+    *,
+    queries: list[str],
+    limit: int,
+    timeout: int,
+    hours_old: int = 336,
+    sites: str = "indeed,linkedin",
+    countries: str = "USA,UK,Canada,Germany,UAE,Australia",
+    remote: bool = True,
+) -> list[dict[str, Any]]:
+    """JobSpy Indeed/LinkedIn with Looking-for queries — any profession (Job-API style)."""
+    qs = [q.strip() for q in queries if q and str(q).strip()][:3]
+    if not qs:
+        return []
+    out_path = ROOT / "logs" / "agent_jobspy_profile.json"
+    scrape_start(
+        "jobspy_profile",
+        query=" | ".join(qs)[:180],
+        url="tools/jobspy_search.py",
+        note=f"sites={sites} timeout={timeout}s",
+    )
+    cmd = [
+        sys.executable,
+        str(ROOT / "tools" / "jobspy_search.py"),
+        "--sites",
+        sites,
+        "--countries",
+        countries,
+        "--limit",
+        str(limit),
+        "--hours-old",
+        str(hours_old),
+        "--results-wanted",
+        "18",
+        "--scrape-hits",
+        str(out_path),
+        "--format",
+        "summary",
+    ]
+    for q in qs:
+        cmd.extend(["--query", q])
+    if remote:
+        cmd.append("--remote")
+    else:
+        cmd.append("--no-remote")
+    try:
+        rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        scrape_done("jobspy_profile", hits=len(rows), samples=rows)
+        return rows
+    except Exception as exc:  # noqa: BLE001
+        scrape_done("jobspy_profile", error=str(exc))
+        raise
+
+
+def _google_dork_search(
+    *,
+    looking_for: str = "",
+    titles: list[str] | None = None,
+    markets: list[str] | None = None,
+    limit: int = 30,
+    timeout: int = 120,
+) -> list[dict[str, Any]]:
+    """Google-dork listing search (site: LinkedIn / Indeed / ATS) via CLI."""
+    out_path = ROOT / "logs" / "agent_google_dork.json"
+    scrape_start(
+        "google_dork",
+        query=(looking_for or " | ".join(titles or []))[:180],
+        url="tools/google_dork_search.py",
+        note=f"timeout={timeout}s",
+    )
+    cmd = [
+        sys.executable,
+        str(ROOT / "tools" / "google_dork_search.py"),
+        "--limit",
+        str(limit),
+        "--max-dorks",
+        "6",
+        "--per-dork",
+        "8",
+        "--scrape-hits",
+        str(out_path),
+        "--format",
+        "summary",
+    ]
+    if looking_for.strip():
+        cmd.extend(["--query", looking_for.strip()[:200]])
+    for t in (titles or [])[:4]:
+        if str(t).strip():
+            cmd.extend(["--title", str(t).strip()[:120]])
+    for m in (markets or [])[:5]:
+        if str(m).strip():
+            cmd.extend(["--market", str(m).strip()[:80]])
+    try:
+        rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        scrape_done("google_dork", hits=len(rows), samples=rows)
+        return rows
+    except Exception as exc:  # noqa: BLE001
+        scrape_done("google_dork", error=str(exc))
         raise
 
 
@@ -342,8 +461,17 @@ def _gate_and_upsert(
     all_jobs: list[dict[str, Any]],
     *,
     history_summary: str,
+    profile: Any | None = None,
 ) -> tuple[list[dict[str, Any]], Any, dict[str, Any]]:
     jobs = _dedupe_jobs(all_jobs)
+    prof = profile or get_active_profile(refresh=True)
+    tokens = _profile_relevance_tokens(prof)
+    if tokens:
+        before = len(jobs)
+        jobs = [j for j in jobs if _job_matches_profile(j, tokens, profile=prof)]
+        dropped_irrel = before - len(jobs)
+        if dropped_irrel:
+            note(f"dropped {dropped_irrel} jobs not matching profile keywords")
     records = [
         job_dict_to_record(j)
         for j in jobs
@@ -360,6 +488,35 @@ def _gate_and_upsert(
     return jobs, gated, result
 
 
+def _profile_ready(profile: Any) -> bool:
+    from agent.profile.match import profile_is_ready
+
+    return profile_is_ready(profile)
+
+
+def _profile_relevance_tokens(profile: Any) -> set[str]:
+    from agent.profile.match import relevance_tokens
+
+    return relevance_tokens(profile)
+
+
+def _job_matches_profile(
+    job: dict[str, Any],
+    tokens: set[str],
+    *,
+    profile: Any | None = None,
+) -> bool:
+    from agent.profile.match import text_matches_profile
+
+    return text_matches_profile(
+        title=str(job.get("title") or ""),
+        description=str(job.get("description") or ""),
+        skills=str(job.get("skills") or job.get("tags") or ""),
+        tokens=tokens,
+        profile=profile,
+    )
+
+
 def run_job_discovery(
     store: ExcelStore | None = None,
     *,
@@ -368,12 +525,22 @@ def run_job_discovery(
     volume: bool = True,
     packs_per_cycle: int = 3,
     freehire_timeout: int = 90,
+    jobspy_timeout: int = 240,
+    google_dork_timeout: int = 120,
+    google_dork: bool = True,
     visa_fast_timeout: int = 240,
     visa_volume_timeout: int = 420,
     board_timeout: int = 300,
     force_volume: bool | None = None,
 ) -> dict[str, Any]:
-    """Intelligent multi-approach discovery with auto-improve when finds dry up."""
+    """Intelligent multi-approach discovery with auto-improve when finds dry up.
+
+    Sources (aligned with JobSpy / Job-API / Google-dork patterns):
+      1. freehire packs from Looking-for / titles
+      2. JobSpy Indeed+LinkedIn with the same queries (every ready profile)
+      3. Google dorks (site: LinkedIn/Indeed/ATS) — every ready profile
+      4. visa/RemoteOK/ATS firehose — software profiles only
+    """
     store = store or store_for_active()
     store.ensure_workbook()
     state = _load_search_state()
@@ -381,13 +548,31 @@ def run_job_discovery(
     cursor = int(state.get("pack_cursor") or 0)
     dry_streak = int(state.get("dry_streak") or 0)
 
-    profile = get_active_profile()
+    profile = get_active_profile(refresh=True)
+    if not _profile_ready(profile):
+        engine_start("jobs", "skipped — fill Looking-for / titles / skills in My Agent Setup")
+        engine_done("jobs", "skipped_empty_profile")
+        note("No profile hunt terms — not scraping generic worldwide jobs")
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "empty_profile",
+            "added": 0,
+            "kept": 0,
+            "message": "Upload/fill Looking-for on My Agent Setup before hunting",
+        }
+
     packs, new_cursor, pack_mode = pick_profile_packs(
         cursor,
         dry_streak=dry_streak,
         base_n=packs_per_cycle,
         profile=profile,
     )
+    if not packs:
+        engine_start("jobs", "skipped — no search packs from profile")
+        engine_done("jobs", "skipped_no_packs")
+        return {"ok": True, "skipped": True, "reason": "no_packs", "added": 0, "kept": 0}
+
     engine_start(
         "jobs",
         f"cycle={cycle} dry_streak={dry_streak} mode={pack_mode} "
@@ -422,6 +607,18 @@ def run_job_discovery(
             do_volume,
         )
 
+    from agent.profile.match import profile_is_software
+
+    # Arbeitnow/RemoteOK/visa boards are software-heavy firehoses.
+    # Only run them when the dashboard profile is actually a software hunt.
+    is_software_profile = profile_is_software(profile)
+    if not is_software_profile:
+        note(
+            "Non-software profile — skipping visa/RemoteOK/ATS software firehose; "
+            "using Looking-for packs + JobSpy + Google dorks"
+        )
+        improvements.append("skip_software_firehose")
+
     # --- Strategy 1: freehire packs ---
     _run_freehire_packs(
         store,
@@ -432,38 +629,114 @@ def run_job_discovery(
         all_jobs=all_jobs,
     )
 
-    # --- Strategy 2: visa_discover fast ---
-    strategies_run.append("visa_fast")
-    try:
-        fast_jobs = _visa_discover(
-            limit=limit + (10 if dry_streak else 0),
-            since=effective_since,
-            volume=False,
-            timeout=visa_fast_timeout,
-            tag="fast",
-            sources="arbeitnow,landingjobs,remoteok",
-        )
-        for j in fast_jobs:
-            j.setdefault("source", j.get("source") or "visa_fast")
-            j["approach"] = "visa_ats"
-        all_jobs.extend(fast_jobs)
-        strategy_results["visa_fast"] = {"ok": True, "hits": len(fast_jobs)}
-        store.record_search_query(
-            query_id="visa_fast",
-            engine="visa_discover",
-            query_text=f"fast path-ab since={effective_since}",
-            hits=len(fast_jobs),
-            new_hits=0,
-            notes="fast Path A/B",
-        )
-        log.info("visa_fast → %s jobs", len(fast_jobs))
-    except Exception as exc:  # noqa: BLE001
-        log.warning("visa_fast failed: %s", exc)
-        strategy_results["visa_fast"] = {"ok": False, "error": str(exc)}
-        store.record_source_run("visa_fast", success=False, error=str(exc))
+    # --- Strategy 1b: JobSpy Indeed/LinkedIn (any profession — Job-API style) ---
+    jobspy_queries = []
+    for p in packs:
+        q = (getattr(p, "jobspy_query", None) or getattr(p, "freehire_q", None) or "").strip()
+        if q and q not in jobspy_queries:
+            jobspy_queries.append(q)
+    if not jobspy_queries and (profile.looking_for or "").strip():
+        jobspy_queries = [(profile.looking_for or "").strip()[:200]]
+    if jobspy_queries:
+        strategies_run.append("jobspy_profile")
+        try:
+            # Hours from since like "3d" → 72h (fallback 14d)
+            hours = 336
+            try:
+                if str(effective_since).endswith("d"):
+                    hours = max(24, int(str(effective_since)[:-1]) * 24)
+            except ValueError:
+                pass
+            js_jobs = _jobspy_profile_search(
+                queries=jobspy_queries,
+                limit=max(limit, 40),
+                timeout=jobspy_timeout,
+                hours_old=hours,
+            )
+            for j in js_jobs:
+                j.setdefault("source", j.get("source") or "jobspy")
+                j["approach"] = "jobspy_profile"
+            all_jobs.extend(js_jobs)
+            strategy_results["jobspy_profile"] = {"ok": True, "hits": len(js_jobs)}
+            store.record_search_query(
+                query_id="jobspy_profile",
+                engine="jobspy",
+                query_text=" | ".join(jobspy_queries)[:240],
+                hits=len(js_jobs),
+                new_hits=0,
+                notes="indeed+linkedin profile search",
+            )
+            log.info("jobspy_profile → %s jobs", len(js_jobs))
+            note(f"JobSpy (Indeed/LinkedIn) → {len(js_jobs)} hits")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("jobspy_profile failed: %s", exc)
+            strategy_results["jobspy_profile"] = {"ok": False, "error": str(exc)}
+            store.record_source_run("jobspy_profile", success=False, error=str(exc))
+
+    # --- Strategy 1c: Google dorks (site: LinkedIn / Indeed / ATS) — any profession ---
+    if google_dork:
+        strategies_run.append("google_dork")
+        try:
+            gd_jobs = _google_dork_search(
+                looking_for=str(getattr(profile, "looking_for", "") or ""),
+                titles=list(getattr(profile, "target_titles", None) or []),
+                markets=list(getattr(profile, "markets", None) or []),
+                limit=max(limit, 30),
+                timeout=google_dork_timeout,
+            )
+            for j in gd_jobs:
+                j.setdefault("source", j.get("source") or "google_dork")
+                j["approach"] = "google_dork"
+            all_jobs.extend(gd_jobs)
+            strategy_results["google_dork"] = {"ok": True, "hits": len(gd_jobs)}
+            store.record_search_query(
+                query_id="google_dork",
+                engine="google_dork",
+                query_text=str(getattr(profile, "looking_for", "") or "")[:240],
+                hits=len(gd_jobs),
+                new_hits=0,
+                notes="site: linkedin/indeed/ats dorks",
+            )
+            log.info("google_dork → %s jobs", len(gd_jobs))
+            note(f"Google dorks → {len(gd_jobs)} hits")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("google_dork failed: %s", exc)
+            strategy_results["google_dork"] = {"ok": False, "error": str(exc)}
+            store.record_source_run("google_dork", success=False, error=str(exc))
+
+    # --- Strategy 2: visa_discover fast (software profiles only) ---
+    if is_software_profile:
+        strategies_run.append("visa_fast")
+        try:
+            fast_jobs = _visa_discover(
+                limit=limit + (10 if dry_streak else 0),
+                since=effective_since,
+                volume=False,
+                timeout=visa_fast_timeout,
+                tag="fast",
+                sources="arbeitnow,landingjobs,remoteok",
+            )
+            for j in fast_jobs:
+                j.setdefault("source", j.get("source") or "visa_fast")
+                j["approach"] = "visa_ats"
+            all_jobs.extend(fast_jobs)
+            strategy_results["visa_fast"] = {"ok": True, "hits": len(fast_jobs)}
+            store.record_search_query(
+                query_id="visa_fast",
+                engine="visa_discover",
+                query_text=f"fast path-ab since={effective_since}",
+                hits=len(fast_jobs),
+                new_hits=0,
+                notes="fast Path A/B",
+            )
+            log.info("visa_fast → %s jobs", len(fast_jobs))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("visa_fast failed: %s", exc)
+            strategy_results["visa_fast"] = {"ok": False, "error": str(exc)}
+            store.record_source_run("visa_fast", success=False, error=str(exc))
 
     # --- Strategy 3: volume ---
-    if do_volume:
+    if is_software_profile and do_volume:
         strategies_run.append("visa_volume")
         try:
             # When dry, prefer lighter boards (avoid JobSpy 420s hang)
@@ -493,8 +766,8 @@ def run_job_discovery(
             strategy_results["visa_volume"] = {"ok": False, "error": str(exc)}
             store.record_source_run("visa_volume", success=False, error=str(exc))
 
-    # --- Strategy 4: board scrape if thin raw pool ---
-    if len(_dedupe_jobs(all_jobs)) < 8 or dry_streak >= 2:
+    # --- Strategy 4: board scrape if thin raw pool (software profiles only) ---
+    if is_software_profile and (len(_dedupe_jobs(all_jobs)) < 8 or dry_streak >= 2):
         strategies_run.append("board_light")
         try:
             board_jobs = _board_scrape(
@@ -520,6 +793,7 @@ def run_job_discovery(
             f"intelligent cycle={cycle} dry={dry_streak} mode={pack_mode} "
             f"packs={[p.id for p in packs]}"
         ),
+        profile=profile,
     )
     added = int(result.get("added") or 0)
 
@@ -543,31 +817,54 @@ def run_job_discovery(
                 strategy_results=strategy_results,
                 all_jobs=all_jobs,
             )
-        # Wider API sweep
-        strategies_run.append("visa_fast_escalate")
-        try:
-            more = _visa_discover(
-                limit=40,
-                since="14d",
-                volume=False,
-                timeout=visa_fast_timeout,
-                tag="fast_esc",
-                sources="arbeitnow,landingjobs,remoteok,weworkremotely",
-            )
-            for j in more:
-                j.setdefault("source", j.get("source") or "visa_fast_escalate")
-                j["approach"] = "visa_escalate"
-            all_jobs.extend(more)
-            strategy_results["visa_fast_escalate"] = {"ok": True, "hits": len(more)}
-            log.info("visa_fast_escalate → %s jobs", len(more))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("visa_fast_escalate failed: %s", exc)
-            strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
+        # Wider JobSpy sweep for any profession when still dry
+        if jobspy_queries:
+            strategies_run.append("jobspy_escalate")
+            try:
+                more_js = _jobspy_profile_search(
+                    queries=jobspy_queries,
+                    limit=50,
+                    timeout=jobspy_timeout,
+                    hours_old=14 * 24,
+                    countries="USA,UK,Canada,Germany,Netherlands,UAE,Australia,Ireland",
+                )
+                for j in more_js:
+                    j.setdefault("source", j.get("source") or "jobspy")
+                    j["approach"] = "jobspy_escalate"
+                all_jobs.extend(more_js)
+                strategy_results["jobspy_escalate"] = {"ok": True, "hits": len(more_js)}
+                log.info("jobspy_escalate → %s jobs", len(more_js))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("jobspy_escalate failed: %s", exc)
+                strategy_results["jobspy_escalate"] = {"ok": False, "error": str(exc)}
+
+        # Wider API sweep (software profiles only — otherwise more SE noise)
+        if is_software_profile:
+            strategies_run.append("visa_fast_escalate")
+            try:
+                more = _visa_discover(
+                    limit=40,
+                    since="14d",
+                    volume=False,
+                    timeout=visa_fast_timeout,
+                    tag="fast_esc",
+                    sources="arbeitnow,landingjobs,remoteok,weworkremotely",
+                )
+                for j in more:
+                    j.setdefault("source", j.get("source") or "visa_fast_escalate")
+                    j["approach"] = "visa_escalate"
+                all_jobs.extend(more)
+                strategy_results["visa_fast_escalate"] = {"ok": True, "hits": len(more)}
+                log.info("visa_fast_escalate → %s jobs", len(more))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("visa_fast_escalate failed: %s", exc)
+                strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
 
         jobs, gated, result = _gate_and_upsert(
             store,
             all_jobs,
             history_summary=f"intelligent cycle={cycle} ESCALATED dry={dry_streak}",
+            profile=profile,
         )
         added = int(result.get("added") or 0)
         if added > 0:

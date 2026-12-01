@@ -18,6 +18,7 @@ from agent.quality.contact_ladder import apply_contact_ladder_to_record
 from agent.quality.pipeline import apply_quality_gates
 from agent.scoring.scores import score_client, score_job
 from agent.storage.excel_store import ExcelStore
+from agent.profile.loader import store_for_active
 
 ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
@@ -88,7 +89,7 @@ def _lead_to_record(lead: dict[str, Any]) -> OpportunityRecord:
 
 
 def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
-    store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     if not LEADS_STORE.is_file():
         return {"ok": True, "fetched": 0, "added": 0, "updated": 0, "note": "no leads_store.json"}
@@ -126,11 +127,32 @@ def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
         return {"ok": False, "error": str(exc)}
 
 
+def _default_leads_prompt() -> str:
+    try:
+        from agent.profile.loader import get_active_profile
+
+        p = get_active_profile(refresh=True)
+        terms = (
+            p.looking_for
+            or ", ".join(p.target_titles[:4])
+            or ", ".join(p.skills[:6])
+            or "professional roles matching my profile"
+        )
+        markets = ", ".join(p.markets[:8]) or "target markets"
+        return (
+            f"Find clients/projects/jobs for: {terms}. Markets: {markets}. "
+            f"Prefer published email. Exclude: {', '.join(p.exclude_markets) or 'India'}."
+        )
+    except Exception:  # noqa: BLE001
+        return "Find clients and jobs matching the active user profile (published contacts only)."
+
+
 def run_leads_discover(
-    prompt: str = "Find React OR Next.js OR TypeScript full-stack SaaS roles remote-international or visa sponsorship",
+    prompt: str | None = None,
     store: ExcelStore | None = None,
 ) -> dict[str, Any]:
-    store = store or ExcelStore()
+    store = store or store_for_active()
+    prompt = (prompt or "").strip() or _default_leads_prompt()
     try:
         proc = subprocess.run(
             [

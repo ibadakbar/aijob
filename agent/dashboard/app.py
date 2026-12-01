@@ -259,7 +259,7 @@ store.ensure_workbook()
 st.title("Universal Job Finder")
 st.caption(
     f"Open site · no login · workspace `{get_active_slug()}` · "
-    "update only **My Agent Setup** → agent hunts from that · Excel-only"
+    "any profession · Looking-for / titles drive the hunt · Excel-only"
 )
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
@@ -337,6 +337,57 @@ if st.sidebar.button("Backup workbook"):
 
 if st.sidebar.button("Open data folder"):
     st.sidebar.code(str(ROOT / "data"))
+
+st.sidebar.divider()
+if st.sidebar.button(
+    "Clean",
+    type="primary",
+    help="Wipe all jobs/Excel/profile/uploads and reset agent to empty default",
+):
+    st.session_state["confirm_clean"] = True
+
+if st.session_state.get("confirm_clean"):
+    st.sidebar.warning(
+        "Delete **all** jobs, Excel sheets, uploaded docs, profile, and agent state? "
+        "This cannot be undone."
+    )
+    cy, cn = st.sidebar.columns(2)
+    if cy.button("Yes, clean all", key="confirm_clean_yes"):
+        # Stop agent + wipe workspaces / Excel / profile to factory default
+        from tools.reset_agent_clean import reset_to_clean
+
+        summary = reset_to_clean(wipe_library=True, stop_agent=True)
+        # Clear browser localStorage backup so refresh does not restore old jobs/profile
+        try:
+            from streamlit_js_eval import streamlit_js_eval
+
+            streamlit_js_eval(
+                js_expressions=(
+                    "Object.keys(localStorage).filter(k=>k==='ujfa_workspace_v1'"
+                    "||k.startsWith('ujfa_ws_')).forEach(k=>localStorage.removeItem(k));"
+                    "'cleared'"
+                ),
+                key="ujfa_ls_clear_on_clean",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        # Drop UI caches so forms show empty defaults
+        for k in list(st.session_state.keys()):
+            if str(k).startswith(("setup_", "_ujfa_", "confirm_clean", "apply_")):
+                del st.session_state[k]
+        st.session_state["clean_done_msg"] = (
+            "Cleaned. Empty workspace `default` · workbook ready · "
+            "profile empty. Upload a CV on My Agent Setup."
+        )
+        st.session_state["clean_done_detail"] = summary
+        st.rerun()
+    if cn.button("Cancel", key="confirm_clean_no"):
+        st.session_state.pop("confirm_clean", None)
+        st.rerun()
+
+if st.session_state.get("clean_done_msg"):
+    st.sidebar.success(st.session_state.pop("clean_done_msg"))
+    st.session_state.pop("clean_done_detail", None)
 
 stats = store.get_statistics()
 state = load_state()
@@ -504,7 +555,7 @@ elif page == "Apply Assist":
 elif page == "Clients":
     st.subheader("Clients — buyers needing your stack")
     st.caption(
-        "Worldwide client/project demand matched to your profile (React / Next / TS / full-stack). "
+        "Worldwide client/project demand matched to your Looking-for / titles (software profiles only). "
         "Email & phone only when published on a public source — never invented. "
         "Run: `python agent\\cli.py hunt-clients`"
     )

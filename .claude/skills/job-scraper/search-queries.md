@@ -10,6 +10,10 @@ Also run **`python tools/visa_discover.py`** (Step 1d) for Arbeitnow visa-filter
 
 The `site:` query templates below are the **WebSearch fallback**.
 
+**Autonomous agent:** the Excel agent also runs these style of dorks automatically via
+`tools/google_dork_search.py` (wired in `agent/discovery/jobs/ingest.py`) using Looking-for /
+titles from My Agent Setup — backends: Google CSE / SerpAPI / ddgs.
+
 **Language scope:** Queries are in English (working language for target roles). Urdu/Hindi are not used as job-search query languages. Language Gate rules still apply from `04-job-evaluation.md`. German or Arabic as a *required* working language is a FAIL unless listed on the Languages table.
 
 ## Search Sites

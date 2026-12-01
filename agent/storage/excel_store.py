@@ -224,6 +224,34 @@ class ExcelStore:
         self.backup_dir.mkdir(parents=True, exist_ok=True)
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
 
+    def clear_all_opportunity_rows(self) -> dict[str, Any]:
+        """Wipe every opportunity row (keep sheet headers). Fresh empty workbook view."""
+        self.ensure_workbook()
+        removed = 0
+        with self._lock():
+            wb = load_workbook(self.path)
+            for name in SHEETS:
+                if name not in wb.sheetnames:
+                    continue
+                if name in (
+                    "Source Performance",
+                    "Discovery History",
+                    "Search Queries",
+                    "Agent Statistics",
+                ):
+                    # Clear data rows but keep header
+                    ws = wb[name]
+                    if ws.max_row > 1:
+                        ws.delete_rows(2, ws.max_row - 1)
+                    continue
+                if name == "All Opportunities" or name in TYPE_TO_SHEET.values() or name == "Contacts":
+                    ws = wb[name]
+                    if ws.max_row > 1:
+                        removed += ws.max_row - 1
+                        ws.delete_rows(2, ws.max_row - 1)
+            wb.save(self.path)
+        return {"ok": True, "rows_cleared": removed, "path": str(self.path)}
+
     def ensure_workbook(self) -> Path:
         if self.path.is_file():
             self._migrate_schema()
