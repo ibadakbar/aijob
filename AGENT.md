@@ -1,53 +1,43 @@
-# 24/7 Opportunity Discovery Agent (Excel-only)
+# Universal Opportunity Agent (Excel-only)
 
-Local autonomous worker that discovers jobs and related opportunities and persists **everything** in `data/opportunities.xlsx`.
+Open, no-login job/client hunter. **Any profession** — profile comes only from **My Agent Setup** (CV upload + form), not from hardcoded skills.
 
-**No database.** Storage = Excel (`openpyxl`) + JSON only for checkpoints/config/logs.
+See [README_OPEN.md](README_OPEN.md) for the public site flow.
 
-Existing `/scrape`, `/leads`, `/apply`, `/outcome` workflows are **unchanged**. This agent wraps:
-
-- `tools/visa_discover.py` / `tools/board_scrape.py` (jobs, Path A/B)
-- `tools/harvest_boards.py` (optional ATS slug refresh)
-- `tools/leads_cli.py` + `leads/store/leads_store.json` (bridge + founder/recruiter/agency hunters)
-
-## Quick start (Windows 11)
+## Quick start
 
 ```bat
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-agent.txt
 .venv\Scripts\python.exe -m pip install -r job_scraper\requirements-volume.txt
-.venv\Scripts\python.exe agent\cli.py init
-start_agent.bat
-run_dashboard.bat
+run_all.bat
 ```
 
-Or one shot: `run_all.bat`
+1. Dashboard → **My Agent Setup** → upload documents → Save  
+2. Sidebar **Start** / **Run discovery now**  
+3. Results in `data/workspaces/<nickname>/opportunities.xlsx`
 
-### 24/7 requirement
+Clean slate: `python tools/reset_agent_clean.py`
 
-The PC must stay **powered on**, **online**, and **not sleeping**. The agent does not run in Cursor/Claude — use `start_agent.bat` or Task Scheduler.
+### 24/7
 
-## Quality gates (v0.2 — always on before Excel write)
+PC must stay on and awake. Agent runs via `start_agent.bat` / `python agent/cli.py start`, not inside the IDE.
 
-| Gate | Behavior |
-|------|----------|
-| **Zero-repeat** | Fingerprint company+title+URL; block applied companies; fold `seen_jobs` + tracker; N-day kill (`quality.kill_days`) |
-| **Path A/B + fake-remote** | Same rules as `job_scraper/engine/path_filter.py` — country-only remote and unsponsored onsite never enter Excel |
-| **Contact ladder** | Public email → founder LinkedIn → apply URL only. Inferred/guessed emails stripped |
-| **Grade A hireability** | Grade A only when **demand signal** + **reachable contact** (email or `/in/` LinkedIn) |
+## What it hunts
 
-## Live collectors
+| Engine | Source |
+|--------|--------|
+| Jobs | Profile search packs + visa/remote boards (freehire, Arbeitnow, RemoteOK, …) |
+| ATS | Careers / board scrape |
+| Clients / founders / recruiters / agencies | Public boards + leads bridge |
+| Enrichment | Published contact chain only (never invents emails) |
 
-| Engine | CLI | What it hunts |
-|--------|-----|----------------|
-| Jobs | `run-once --engine jobs` | **Intelligent multi-strategy + auto-improve:** rotating freehire packs + visa_fast + volume; if `added=0` dry streak → emergency visa/worldwide/PK packs, wider `since`, same-cycle escalation |
-| ATS / careers | `hunt-ats` / `--engine ats` | `board_scrape` (+ optional `harvest_boards`) |
-| Leads bridge | `--engine leads` | `leads_cli` + gated `leads_store` ingest |
-| Clients | `hunt-clients` | HN + RemoteOK + Remotive (+ leads store); contact-chain for published email/phone/WA. Upwork/Fiverr = stubs (login) |
-| Founders | `hunt-founders` | YC/founders + founder-titled contacts from store |
-| Recruiters | `hunt-recruiters` | Published recruiter/talent emails |
-| Agencies | `hunt-agencies` | `partnership.is_agency` overflow partners |
-| Contact chain | `enrich-contacts` / `--engine enrichment` | Public pages only: company → `/contact` `/about` `/team` → published email/phone/WhatsApp (never invent) |
+## Quality
+
+- Zero-repeat fingerprints  
+- Path A/B + fake-remote gates (when visa/worldwide mode is on)  
+- Contact ladder: published email → founder LinkedIn → apply URL  
+- No auto-apply / no auto-outreach  
 
 ## CLI
 
@@ -55,40 +45,11 @@ The PC must stay **powered on**, **online**, and **not sleeping**. The agent doe
 python agent\cli.py init
 python agent\cli.py status
 python agent\cli.py run-once --engine all
-python agent\cli.py run-once --engine jobs
-python agent\cli.py hunt-ats
-python agent\cli.py hunt-founders
-python agent\cli.py hunt-recruiters
-python agent\cli.py hunt-agencies
-python agent\cli.py ingest-leads
 python agent\cli.py start
-python agent\cli.py stop | pause | resume | run-now
-python agent\cli.py backup
+python agent\cli.py stop
 ```
-
-## Excel workbook
-
-Path: `data/opportunities.xlsx`
-
-Sheets: All Opportunities, Jobs, Contracts & Freelance, Founders & Clients, Recruiters, Agencies, Companies, Contacts, Source Performance, Discovery History, Search Queries, Agent Statistics.
-
-Manual **Status** / **Notes** / **Next Action** edits are preserved on agent upserts.
-
-Backups: `backups/opportunities_*.xlsx`
 
 ## Config
 
-`agent/config/default.yaml` — intervals, engine toggles, `quality.*` gates.
-
-## Privacy / safety
-
-- Never fabricates emails or contacts
-- Never auto-sends outreach or applications
-- Respects rate limits; one failing source does not stop the agent
-- Fake-remote / Path A/B enforced in the agent gate **and** in visa_discover
-
-## Tests
-
-```bat
-python -m pytest tests\test_agent_excel_store.py tests\test_agent_quality_gates.py -q
-```
+`agent/config/default.yaml` — intervals and engine toggles.  
+**Profile skills/markets in YAML are empty on purpose** — use the dashboard.

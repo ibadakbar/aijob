@@ -44,9 +44,12 @@ from agent.scheduler.runner import (  # noqa: E402
     set_control,
     start_agent_process,
 )
+from agent.profile.loader import get_active_profile, store_for_active  # noqa: E402
+from agent.profile.workspace import get_active_slug  # noqa: E402
 from agent.storage.excel_store import ExcelStore  # noqa: E402
+from agent.dashboard import setup_ui  # noqa: E402
 
-st.set_page_config(page_title="Opportunity Agent", layout="wide", page_icon="🛰️")
+st.set_page_config(page_title="Universal Job Finder", layout="wide", page_icon="🛰️")
 
 
 def _agent_cli(*args: str) -> subprocess.CompletedProcess:
@@ -247,17 +250,24 @@ def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
     return data
 
 
-store = ExcelStore()
+try:
+    store = store_for_active()
+except Exception:  # noqa: BLE001
+    store = ExcelStore()
 store.ensure_workbook()
 
-st.title("Opportunity Discovery Agent")
-st.caption("Excel-only persistence · dashboard does not own the background worker")
+st.title("Universal Job Finder")
+st.caption(
+    f"Open site · no login · workspace `{get_active_slug()}` · "
+    "update only **My Agent Setup** → agent hunts from that · Excel-only"
+)
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
 
 page = st.sidebar.radio(
     "Pages",
     [
+        "My Agent Setup",
         "Overview",
         "Apply Assist",
         "All Opportunities",
@@ -274,6 +284,7 @@ page = st.sidebar.radio(
         "Logs",
         "Settings",
     ],
+    help="Update only My Agent Setup — profile, docs, looking-for, work mode. Agent follows that.",
 )
 hide_expired = st.sidebar.checkbox(
     "Hide expired / closed (>3 months)",
@@ -332,8 +343,18 @@ state = load_state()
 control = load_control()
 agent_live = live_status()
 
-if page == "Overview":
+if page == "My Agent Setup":
+    setup_ui.render_my_agent_setup()
+elif page == "Overview":
     st.subheader("Live metrics (from Excel)")
+    try:
+        _ap = get_active_profile()
+        st.caption(
+            f"Active profile: {_ap.name or '(unnamed)'} · looking for: "
+            f"{(_ap.looking_for or '—')[:80]}"
+        )
+    except Exception:  # noqa: BLE001
+        pass
     cols = st.columns(5)
     cols[0].metric("Total", stats.get("total_opportunities", 0))
     cols[1].metric("New today", stats.get("new_today", 0))
@@ -657,6 +678,10 @@ elif page == "Logs":
 
 elif page == "Settings":
     st.write("Workbook:", store.path)
+    st.write("Workspace:", get_active_slug())
     st.write("Backups:", ROOT / "backups")
+    st.write("Open-site guide:", ROOT / "README_OPEN.md")
+    st.write("Profile template JSON:", ROOT / "data" / "profile_template.json")
+    st.write("No login — anyone opens the URL, picks a nickname, uploads docs, hunts.")
     st.write("Existing `/scrape` and `/leads` workflows are unchanged.")
-    st.write("Agent Excel store is additive and is the persistent opportunity SoT for the 24/7 worker.")
+    st.write("Agent Excel store is per-workspace under data/workspaces/<nickname>/.")

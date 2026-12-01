@@ -101,9 +101,17 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
     from leads.engine.sources.remoteok_leads import RemoteOKLeadsSource
     from leads.engine.sources.remotive import RemotiveSource
 
+    techs: list[str] = []
+    try:
+        from agent.profile.loader import get_active_profile
+
+        p = get_active_profile()
+        techs = list(p.skills[:8] or p.target_titles[:6] or p.keywords[:8])
+    except Exception:  # noqa: BLE001
+        techs = []
     criteria = SearchCriteria(
         lead_types=["client", "freelance", "contract"],
-        technologies=["React", "Next.js", "TypeScript", "Node.js"],
+        technologies=techs or ["remote"],
         limit=max(limit, 12),
         freshness_days=21,
         query_text="",

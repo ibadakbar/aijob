@@ -124,6 +124,7 @@ leads/exports/**
 # Opportunity agent Excel store, locks, logs, backups (personal discovery data)
 data/**
 !data/.gitkeep
+!data/profile_template.json
 backups/**
 !backups/.gitkeep
 logs/**

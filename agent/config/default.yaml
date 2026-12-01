@@ -82,44 +82,10 @@ rate_limits:
   retry_max: 3
   retry_backoff_seconds: 5
 
+# Profile for hunting comes ONLY from My Agent Setup / dashboard uploads
+# (data/workspaces/<slug>/user_profile.json). Keep this block empty.
 profile:
-  skills:
-    - React.js
-    - Next.js
-    - TypeScript
-    - JavaScript
-    - Node.js
-    - Express.js
-    - Supabase
-    - PostgreSQL
-    - MongoDB
-    - MySQL
-    - Tailwind CSS
-    - Redux
-    - React Native
-    - Expo
-    - SaaS
-    - Full-stack
-    - REST APIs
-    - AWS
-    - Firebase
-  markets:
-    - Germany
-    - Netherlands
-    - United Kingdom
-    - Ireland
-    - Canada
-    - Australia
-    - New Zealand
-    - United States
-    - Sweden
-    - Finland
-    - Denmark
-    - UAE
-    - Saudi Arabia
-    - Qatar
-    - Switzerland
-    - Pakistan
-    - Worldwide remote
+  skills: []
+  markets: []
   exclude_markets:
     - India

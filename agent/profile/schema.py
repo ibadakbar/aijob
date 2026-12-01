@@ -1,0 +1,157 @@
+"""Profession-agnostic user profile — single source of truth for hunting."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+
+MOBILITY_REMOTE_INTERNATIONAL = "remote_international"
+MOBILITY_FLEXIBLE = "flexible"
+MOBILITY_LOCAL_ONLY = "local_only"
+
+VALID_MOBILITY = {
+    MOBILITY_REMOTE_INTERNATIONAL,
+    MOBILITY_FLEXIBLE,
+    MOBILITY_LOCAL_ONLY,
+}
+
+
+@dataclass
+class UserProfile:
+    """Universal job-seeker profile (any profession)."""
+
+    name: str = ""
+    email: str = ""
+    phone: str = ""
+    linkedin: str = ""
+    github: str = ""
+    portfolio: str = ""
+    location: str = ""
+    headline: str = ""
+    industry: str = ""
+
+    # What they want (drives search packs)
+    looking_for: str = ""
+    target_titles: list[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
+    exclude_keywords: list[str] = field(default_factory=list)
+
+    markets: list[str] = field(default_factory=list)
+    exclude_markets: list[str] = field(default_factory=lambda: ["India"])
+
+    # Work modes (multi)
+    work_modes: list[str] = field(default_factory=lambda: ["remote"])  # remote|hybrid|onsite
+    mobility: str = MOBILITY_FLEXIBLE
+    require_visa_sponsorship: bool = False
+    allow_relocation: bool = True
+
+    documents: list[str] = field(default_factory=list)  # relative paths under uploads/
+    schema_version: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> UserProfile:
+        if not isinstance(data, dict):
+            return cls()
+        known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        raw = {k: v for k, v in data.items() if k in known}
+        # Normalize lists
+        for key in (
+            "target_titles",
+            "skills",
+            "keywords",
+            "exclude_keywords",
+            "markets",
+            "exclude_markets",
+            "work_modes",
+            "documents",
+        ):
+            if key in raw and isinstance(raw[key], str):
+                raw[key] = [x.strip() for x in raw[key].split(",") if x.strip()]
+            elif key in raw and not isinstance(raw[key], list):
+                raw[key] = list(raw[key] or [])
+        mobility = str(raw.get("mobility") or MOBILITY_FLEXIBLE).strip()
+        if mobility not in VALID_MOBILITY:
+            mobility = MOBILITY_FLEXIBLE
+        raw["mobility"] = mobility
+        modes = [str(m).lower().strip() for m in (raw.get("work_modes") or ["remote"])]
+        modes = [m for m in modes if m in ("remote", "hybrid", "onsite")] or ["remote"]
+        raw["work_modes"] = modes
+        return cls(**raw)
+
+    def search_terms(self) -> list[str]:
+        """Ordered unique terms for query packs / matching."""
+        out: list[str] = []
+        seen: set[str] = set()
+        for chunk in (
+            self.target_titles,
+            [self.looking_for] if self.looking_for else [],
+            self.skills,
+            self.keywords,
+        ):
+            for t in chunk:
+                s = str(t or "").strip()
+                if not s:
+                    continue
+                key = s.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(s)
+        return out
+
+    def match_keywords(self) -> list[str]:
+        return [t.casefold() for t in self.search_terms()]
+
+    def allows_workplace(self, workplace: str) -> bool:
+        w = (workplace or "").strip().lower()
+        if w in ("", "unknown"):
+            return True
+        if w not in ("remote", "hybrid", "onsite"):
+            return True
+        return w in {m.lower() for m in self.work_modes}
+
+
+def empty_profile() -> UserProfile:
+    return UserProfile()
+
+
+def migrate_from_legacy_yaml_and_candidate(
+    yaml_profile: dict[str, Any] | None = None,
+    candidate: dict[str, Any] | None = None,
+) -> UserProfile:
+    """Optional one-shot merge from legacy YAML/dict (no hardcoded person)."""
+    y = yaml_profile or {}
+    c = candidate or {}
+    skills = [str(s) for s in (y.get("skills") or [])]
+    markets = [str(m) for m in (y.get("markets") or [])]
+    exclude = [str(m) for m in (y.get("exclude_markets") or ["India"])]
+    name = str(c.get("name") or "")
+    looking = ""
+    titles: list[str] = []
+    if skills and any("react" in s.casefold() for s in skills):
+        looking = "React OR Next.js OR TypeScript full-stack SaaS roles"
+        titles = ["Full Stack Developer", "Frontend Engineer", "Software Engineer"]
+    return UserProfile(
+        name=name,
+        email=str(c.get("email") or ""),
+        phone=str(c.get("phone") or ""),
+        linkedin=str(c.get("linkedin") or ""),
+        github=str(c.get("github") or ""),
+        portfolio=str(c.get("portfolio") or ""),
+        location=str(c.get("location") or ""),
+        headline=str(c.get("headline") or ""),
+        looking_for=looking,
+        target_titles=titles,
+        skills=skills,
+        markets=markets or ["Worldwide remote"],
+        exclude_markets=exclude,
+        work_modes=["remote"],
+        mobility=MOBILITY_REMOTE_INTERNATIONAL if skills else MOBILITY_FLEXIBLE,
+        require_visa_sponsorship=bool(skills),
+        allow_relocation=True,
+    )

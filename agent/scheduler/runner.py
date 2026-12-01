@@ -257,7 +257,12 @@ def save_state(state: dict[str, Any]) -> None:
 class AgentRunner:
     def __init__(self, intervals: dict[str, int] | None = None) -> None:
         self.log = _setup_logging(ROOT / "logs")
-        self.store = ExcelStore()
+        try:
+            from agent.profile.loader import store_for_active
+
+            self.store = store_for_active()
+        except Exception:  # noqa: BLE001
+            self.store = ExcelStore()
         self.cfg = load_yaml_config()
         mins = (self.cfg.get("intervals_minutes") or {}) if self.cfg else {}
         self.intervals = intervals or {
@@ -296,6 +301,14 @@ class AgentRunner:
         save_state(state)
 
     def run_once(self, engine: str = "all") -> dict[str, Any]:
+        # Re-bind workbook + profile workspace each cycle (Setup may have changed)
+        try:
+            from agent.profile.loader import get_active_profile, store_for_active
+
+            self.store = store_for_active()
+            get_active_profile(refresh=True)
+        except Exception:  # noqa: BLE001
+            pass
         self.store.ensure_workbook()
         results: dict[str, Any] = {}
         # Always enforce 3-month ceiling on existing Excel rows

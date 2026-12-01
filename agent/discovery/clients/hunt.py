@@ -27,30 +27,29 @@ ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
 CONFIG = ROOT / "agent" / "config" / "default.yaml"
 
-DEFAULT_PROMPT = (
-    "Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK "
-    "(and remote-international into those; include New Zealand) that need a React OR "
-    "Next.js OR TypeScript OR full-stack SaaS developer (freelance, contract, or project). "
-    "Prefer posts/pages with published email or phone. "
-    "Exclude India / India-only / Bangalore / Mumbai / Hyderabad roles. "
-    "Skip pure full-time job boards."
-)
+def _default_prompt() -> str:
+    try:
+        from agent.profile.loader import get_active_profile
 
-_STACK = (
-    "react",
-    "next.js",
-    "nextjs",
-    "typescript",
-    "javascript",
-    "full stack",
-    "fullstack",
-    "node.js",
-    "nodejs",
-    "saas",
-    "frontend",
-    "front-end",
-    "mern",
-)
+        p = get_active_profile()
+        terms = p.looking_for or ", ".join(p.target_titles[:4]) or ", ".join(p.skills[:6]) or "professional"
+        markets = ", ".join(p.markets[:10]) or "target markets"
+        modes = "/".join(p.work_modes) or "remote"
+        return (
+            f"Find clients and businesses in {markets} that need help with: {terms} "
+            f"(freelance, contract, or project). Work modes: {modes}. "
+            f"Prefer published email or phone. Exclude: {', '.join(p.exclude_markets) or 'none'}."
+        )
+    except Exception:  # noqa: BLE001
+        return (
+            "Find clients needing freelance/contract help matching the active user profile. "
+            "Prefer published email or phone."
+        )
+
+
+DEFAULT_PROMPT = _default_prompt()
+
+_STACK = ()  # unused fallback; profile keywords take precedence
 
 _DEMAND = (
     "need",
@@ -71,35 +70,24 @@ _DEMAND = (
 
 
 def _profile_skills() -> list[str]:
-    if not CONFIG.is_file():
-        return list(_STACK)
     try:
-        import yaml
+        from agent.profile.loader import get_active_profile
 
-        data = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
-        skills = (data.get("profile") or {}).get("skills") or []
-        return [str(s).casefold() for s in skills] or list(_STACK)
+        keys = get_active_profile().match_keywords()
+        return keys or ["job"]
     except Exception:  # noqa: BLE001
-        return list(_STACK)
+        return ["job"]
 
 
 def matches_profile(text: str, skills: list[str] | None = None) -> bool:
     blob = (text or "").casefold()
     skills = skills or _profile_skills()
-    # Normalize Next.js variants
     compact = blob.replace(".", "").replace(" ", "")
-    hits = 0
     for s in skills:
         key = s.casefold().replace(".", "").replace(" ", "")
-        if key and key in compact:
-            hits += 1
-        elif s.casefold() in blob:
-            hits += 1
-    for s in _STACK:
-        if s.replace(".", "") in compact or s in blob:
-            hits += 1
-            break
-    return hits >= 1
+        if key and len(key) >= 3 and (key in compact or s.casefold() in blob):
+            return True
+    return False
 
 
 def _is_clientish(lead: dict[str, Any]) -> bool:
@@ -239,9 +227,14 @@ def run_client_discovery(
     discover: bool = True,
     prompt: str = "",
 ) -> dict[str, Any]:
-    store = store or ExcelStore()
+    try:
+        from agent.profile.loader import store_for_active
+
+        store = store or store_for_active()
+    except Exception:  # noqa: BLE001
+        store = store or ExcelStore()
     store.ensure_workbook()
-    prompt = (prompt or "").strip() or DEFAULT_PROMPT
+    prompt = (prompt or "").strip() or _default_prompt()
     engine_start("clients", f"limit={limit} discover={discover}")
     note(f"client prompt: {prompt[:140]}")
     disc: dict[str, Any] = {}

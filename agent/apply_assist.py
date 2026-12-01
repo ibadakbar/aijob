@@ -19,16 +19,56 @@ from agent.models.opportunity import OpportunityRecord, norm_key, now_iso
 ROOT = Path(__file__).resolve().parents[1]
 DRAFTS_DIR = ROOT / "data" / "apply_drafts"
 
-CANDIDATE = {
-    "name": "Ibad Akbar",
-    "email": "ibad_2000@hotmail.com",
-    "phone": "+923131163184",
-    "linkedin": "https://www.linkedin.com/in/ibad-akbar",
-    "github": "https://github.com/ibadakbar",
-    "portfolio": "https://ibadakbar.netlify.app",
-    "location": "Karachi, Pakistan (remote-first)",
-    "headline": "Senior Software Engineer | React & Next.js | Full-Stack TypeScript",
-}
+def _candidate_from_profile() -> dict[str, str]:
+    try:
+        from agent.profile.loader import get_active_profile
+
+        p = get_active_profile()
+        return {
+            "name": p.name or "Candidate",
+            "email": p.email or "",
+            "phone": p.phone or "",
+            "linkedin": p.linkedin or "",
+            "github": p.github or "",
+            "portfolio": p.portfolio or "",
+            "location": p.location or "",
+            "headline": p.headline or p.looking_for or ", ".join(p.target_titles[:2]),
+        }
+    except Exception:  # noqa: BLE001
+        return {
+            "name": "Candidate",
+            "email": "",
+            "phone": "",
+            "linkedin": "",
+            "github": "",
+            "portfolio": "",
+            "location": "",
+            "headline": "",
+        }
+
+
+# Back-compat: many call sites read CANDIDATE[...] — resolve from active profile.
+class _CandidateProxy(dict):
+    def __getitem__(self, key):  # type: ignore[override]
+        return _candidate_from_profile()[key]
+
+    def get(self, key, default=None):  # type: ignore[override]
+        return _candidate_from_profile().get(key, default)
+
+    def __iter__(self):
+        return iter(_candidate_from_profile())
+
+    def keys(self):
+        return _candidate_from_profile().keys()
+
+    def items(self):
+        return _candidate_from_profile().items()
+
+    def values(self):
+        return _candidate_from_profile().values()
+
+
+CANDIDATE = _CandidateProxy()
 
 
 @dataclass
@@ -84,35 +124,34 @@ def build_apply_packet(rec: OpportunityRecord) -> ApplyPacket:
     arbeitnow = is_arbeitnow(rec)
 
     subject = f"Application: {title} — {CANDIDATE['name']}"
-    stack_hint = ""
+    try:
+        from agent.profile.loader import get_active_profile
+
+        _p = get_active_profile()
+        focus = _p.looking_for or _p.headline or ", ".join(_p.skills[:5]) or "my experience"
+        skill_bits = [s for s in _p.skills[:8] if s]
+    except Exception:  # noqa: BLE001
+        focus = CANDIDATE.get("headline") or "my experience"
+        skill_bits = []
+
     blob = f"{rec.required_skills} {rec.description} {title}".casefold()
-    bits = []
-    for token, label in (
-        ("next.js", "Next.js"),
-        ("react", "React"),
-        ("typescript", "TypeScript"),
-        ("node", "Node.js"),
-    ):
-        if token in blob:
-            bits.append(label)
-    if bits:
-        stack_hint = f" My recent work centers on {', '.join(bits)}."
+    matched = [s for s in skill_bits if s.casefold() in blob]
+    stack_hint = f" Relevant strengths: {', '.join(matched)}." if matched else ""
 
     why = ""
     if rec.evidence:
         excerpt = str(rec.evidence)[:180].replace("\n", " ")
-        why = f" I reviewed the posting ({excerpt}…) and believe my SaaS/product delivery background is a strong match."
+        why = f" I reviewed the posting ({excerpt}…) and believe my background is a strong match."
     elif rec.description:
-        why = " I reviewed the role requirements and can contribute quickly on UI, APIs, and product delivery."
+        why = " I reviewed the role requirements and can contribute quickly."
 
     body = (
         f"{_greeting(rec)}\n\n"
         f"I am applying for the {title} role at {company}.\n\n"
-        f"I am {CANDIDATE['name']}, a full-stack engineer ({CANDIDATE['headline']}) "
-        f"with 5+ years building React/Next.js/TypeScript SaaS products remotely "
-        f"(currently Full Stack Developer at Plai, US remote).{stack_hint}{why}\n\n"
-        f"I am based in {CANDIDATE['location']} and open to remote-international "
-        f"or visa-sponsored roles into your target markets.\n\n"
+        f"I am {CANDIDATE['name']} ({CANDIDATE['headline'] or focus}). "
+        f"I am looking for: {focus}.{stack_hint}{why}\n\n"
+        f"I am based in {CANDIDATE['location'] or 'my location'} and open to roles "
+        f"matching my preferred work modes and markets.\n\n"
         f"Portfolio: {CANDIDATE['portfolio']}\n"
         f"LinkedIn: {CANDIDATE['linkedin']}\n"
         f"GitHub: {CANDIDATE['github']}\n\n"
@@ -124,7 +163,7 @@ def build_apply_packet(rec: OpportunityRecord) -> ApplyPacket:
     )
 
     short_pitch = (
-        f"{CANDIDATE['name']} — full-stack React/Next.js/TypeScript engineer (5+ yrs). "
+        f"{CANDIDATE['name']} — {focus[:100]}. "
         f"Applying for {title} at {company}. Portfolio: {CANDIDATE['portfolio']}"
     )
 

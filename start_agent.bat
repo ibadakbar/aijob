@@ -3,9 +3,9 @@ cd /d "%~dp0"
 if not exist .venv\Scripts\python.exe (
   echo Creating venv...
   python -m venv .venv
-  .venv\Scripts\python.exe -m pip install -r requirements-agent.txt
-  .venv\Scripts\python.exe -m pip install -r job_scraper\requirements-volume.txt
 )
+.venv\Scripts\python.exe -m pip install -q -r requirements-agent.txt
+.venv\Scripts\python.exe -m pip install -q -r job_scraper\requirements-volume.txt
 if not exist logs mkdir logs
 if not exist data mkdir data
 if not exist backups mkdir backups

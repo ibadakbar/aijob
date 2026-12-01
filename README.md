@@ -37,16 +37,13 @@ Sixty-nine tailored applications, twenty first interviews, and one signed contra
   </a>
 </p>
 
-## 24/7 Excel opportunity agent (optional)
+## Universal open job finder (any profession)
 
-Continuously running local discovery worker — **Excel only** (no database). v0.2 adds zero-repeat, Path A/B + fake-remote gates, contact ladder, Grade A hireability, and live founder/recruiter/agency/ATS collectors. See [`AGENT.md`](AGENT.md).
+No login. Upload a CV in **My Agent Setup** → Save → Start. The agent hunts from that profile (nurse, accountant, engineer, …). Excel-only storage. See [`README_OPEN.md`](README_OPEN.md) and [`AGENT.md`](AGENT.md).
 
 ```bat
 python -m pip install -r requirements-agent.txt
-python agent\cli.py init
-start_agent.bat
-run_dashboard.bat
-python agent\cli.py run-once --engine all
+run_all.bat
 ```
 
 Existing `/scrape`, `/leads`, `/apply`, and `/outcome` workflows stay unchanged.

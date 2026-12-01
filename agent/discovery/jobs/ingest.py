@@ -21,7 +21,8 @@ from typing import Any
 
 from agent.activity_log import engine_done, engine_start, note, save_summary, scrape_done, scrape_start
 from agent.discovery.jobs.freehire_source import run_freehire_pack
-from agent.discovery.jobs.query_packs import pick_packs_for_dry_streak
+from agent.profile.packs import pick_profile_packs
+from agent.profile.loader import get_active_profile, store_for_active
 from agent.models.opportunity import (
     OpportunityRecord,
     make_opportunity_id,
@@ -373,22 +374,24 @@ def run_job_discovery(
     force_volume: bool | None = None,
 ) -> dict[str, Any]:
     """Intelligent multi-approach discovery with auto-improve when finds dry up."""
-    store = store or ExcelStore()
+    store = store or store_for_active()
     store.ensure_workbook()
     state = _load_search_state()
     cycle = int(state.get("cycle") or 0) + 1
     cursor = int(state.get("pack_cursor") or 0)
     dry_streak = int(state.get("dry_streak") or 0)
 
-    packs, new_cursor, pack_mode = pick_packs_for_dry_streak(
+    profile = get_active_profile()
+    packs, new_cursor, pack_mode = pick_profile_packs(
         cursor,
         dry_streak=dry_streak,
-        pack_stats=state.get("pack_stats") or {},
         base_n=packs_per_cycle,
+        profile=profile,
     )
     engine_start(
         "jobs",
-        f"cycle={cycle} dry_streak={dry_streak} mode={pack_mode} packs={[p.id for p in packs]}",
+        f"cycle={cycle} dry_streak={dry_streak} mode={pack_mode} "
+        f"looking_for={(profile.looking_for or '')[:60]!r} packs={[p.id for p in packs]}",
     )
 
     # Widen freshness + force volume when dry
@@ -524,17 +527,13 @@ def run_job_discovery(
     if added == 0:
         improvements.append("same_cycle_escalation")
         log.info("Auto-improve: 0 new — same-cycle escalation")
-        from agent.discovery.jobs.query_packs import pack_by_id
-
-        extra_ids = [
-            "emergency_visa_worldwide",
-            "emergency_path_b_eu",
-            "emergency_pk_local",
-            "worldwide_remote",
-            "visa_sponsor_react",
-        ]
-        extra_packs = [pack_by_id(i) for i in extra_ids]
-        extra_packs = [p for p in extra_packs if p and p.id not in {x.id for x in packs}]
+        extra_packs, _, _ = pick_profile_packs(
+            new_cursor,
+            dry_streak=max(dry_streak, 2),
+            base_n=4,
+            profile=profile,
+        )
+        extra_packs = [p for p in extra_packs if p.id not in {x.id for x in packs}]
         if extra_packs:
             _run_freehire_packs(
                 store,

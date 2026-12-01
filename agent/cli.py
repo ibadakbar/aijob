@@ -87,11 +87,21 @@ def main(argv: list[str] | None = None) -> int:
     p_apply.add_argument("--mailto", action="store_true", help="Open mail client draft")
 
     args = parser.parse_args(argv)
-    store = ExcelStore()
+    try:
+        from agent.profile.loader import get_active_profile, store_for_active
+        from agent.profile.workspace import get_active_slug
+
+        store = store_for_active()
+        _ws = get_active_slug()
+        _prof = get_active_profile()
+    except Exception:  # noqa: BLE001
+        store = ExcelStore()
+        _ws = "legacy"
+        _prof = None
 
     if args.cmd == "init":
         path = store.ensure_workbook()
-        print(json.dumps({"workbook": str(path), "ok": True}))
+        print(json.dumps({"workbook": str(path), "workspace": _ws, "ok": True}))
         return 0
     if args.cmd == "status":
         store.ensure_workbook()
@@ -99,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(
                 {
                     "workbook": str(store.path),
+                    "workspace": _ws,
+                    "looking_for": getattr(_prof, "looking_for", "") if _prof else "",
                     "exists": store.path.is_file(),
                     "stats": store.get_statistics(),
                     "agent": live_status(),

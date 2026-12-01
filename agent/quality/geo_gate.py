@@ -11,7 +11,7 @@ from typing import Iterable
 
 from agent.models.opportunity import OpportunityRecord
 
-# Markets the agent should hunt into (aligned with CLAUDE.md / preferences)
+# Default market hints; active profile.markets / exclude_markets override at runtime
 TARGET_MARKETS: tuple[str, ...] = (
     "Germany",
     "Netherlands",
@@ -106,9 +106,25 @@ def is_india_listing(rec: OpportunityRecord) -> bool:
 
 
 def geo_drop_reason(rec: OpportunityRecord) -> str:
-    """Return drop reason if geo-blocked, else empty string."""
-    if is_india_listing(rec):
+    """Return drop reason if geo-blocked, else empty string.
+
+    Respects active profile.exclude_markets (India blocked only if listed there).
+    """
+    exclude: list[str] = ["India"]
+    try:
+        from agent.profile.loader import get_active_profile
+
+        exclude = list(get_active_profile().exclude_markets or ["India"])
+    except Exception:  # noqa: BLE001
+        pass
+    exclude_l = {str(x).casefold() for x in exclude}
+    if "india" in exclude_l and is_india_listing(rec):
         return "blocked_geo_india"
+    # Other exclude markets — light match on country/location
+    blob = f"{rec.country} {rec.location}".casefold()
+    for ex in exclude_l:
+        if ex and ex != "india" and len(ex) > 2 and ex in blob:
+            return f"blocked_geo_{ex}"
     return ""
 
 
