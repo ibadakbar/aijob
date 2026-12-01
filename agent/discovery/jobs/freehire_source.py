@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from agent.activity_log import scrape_done, scrape_start
 from agent.discovery.jobs.query_packs import QueryPack
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -63,8 +64,14 @@ def run_freehire_pack(
 ) -> dict[str, Any]:
     """Run one freehire search pack. Returns {ok, jobs, hits, error, query}."""
     if not CLI.is_file():
+        scrape_done("freehire", error="freehire CLI missing")
         return {"ok": False, "jobs": [], "hits": 0, "error": "freehire CLI missing", "query": pack.freehire_q}
 
+    scrape_start(
+        f"freehire:{pack.id}",
+        query=pack.freehire_q,
+        note=f"{pack.label} | approach={pack.approach}",
+    )
     cmd = [
         _bun(),
         "run",
@@ -106,6 +113,7 @@ def run_freehire_pack(
             errors="replace",
         )
     except subprocess.TimeoutExpired:
+        scrape_done(f"freehire:{pack.id}", error=f"timeout {timeout}s")
         return {
             "ok": False,
             "jobs": [],
@@ -115,6 +123,7 @@ def run_freehire_pack(
             "pack_id": pack.id,
         }
     except OSError as exc:
+        scrape_done(f"freehire:{pack.id}", error=str(exc))
         return {
             "ok": False,
             "jobs": [],
@@ -127,6 +136,7 @@ def run_freehire_pack(
     raw = (proc.stdout or "").strip()
     if not raw:
         err = (proc.stderr or "")[-800:]
+        scrape_done(f"freehire:{pack.id}", error=err or f"empty stdout exit={proc.returncode}")
         return {
             "ok": False,
             "jobs": [],
@@ -139,6 +149,7 @@ def run_freehire_pack(
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
+        scrape_done(f"freehire:{pack.id}", error="invalid JSON from freehire")
         return {
             "ok": False,
             "jobs": [],
@@ -156,6 +167,7 @@ def run_freehire_pack(
     total = 0
     if isinstance(data, dict):
         total = int((data.get("meta") or {}).get("total") or len(results))
+    scrape_done(f"freehire:{pack.id}", hits=len(jobs), samples=jobs)
     return {
         "ok": True,
         "jobs": jobs,

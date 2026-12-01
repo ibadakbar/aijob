@@ -34,6 +34,18 @@ _FAKE_LOCAL = {
     "noreply",
     "no-reply",
     "donotreply",
+    "do-not-reply",
+    "mailer-daemon",
+    "postmaster",
+    "privacy",
+    "legal",
+    "press",
+    "media",
+    "unsubscribe",
+    "reasonableaccommodations",
+    "accommodations",
+    "eeo",
+    "compliance",
 }
 
 _FAKE_DOMAINS = {

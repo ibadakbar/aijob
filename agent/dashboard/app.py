@@ -637,12 +637,23 @@ elif page == "Search Configuration":
     st.code(cfg.read_text(encoding="utf-8") if cfg.exists() else "missing config", language="yaml")
 
 elif page == "Logs":
+    st.caption("Live scrape trail — what the agent is reading right now")
+    activity = ROOT / "logs" / "agent_activity.log"
     log_path = ROOT / "logs" / "agent.log"
-    if log_path.exists():
-        st.text(log_path.read_text(encoding="utf-8")[-8000:])
+    if activity.exists():
+        st.subheader("Activity (scrape / read / save)")
+        st.code(activity.read_text(encoding="utf-8")[-12000:], language="text")
     else:
-        st.write("No agent.log yet.")
+        st.write("No agent_activity.log yet — start the agent once.")
+    if log_path.exists():
+        with st.expander("Full agent.log (technical)"):
+            st.text(log_path.read_text(encoding="utf-8")[-8000:])
     st.json({"state": state, "control": control})
+    st.code(
+        "Watch live in PowerShell:\n"
+        "Get-Content D:\\jobboard\\ai-job-search\\logs\\agent_activity.log -Wait -Tail 50",
+        language="powershell",
+    )
 
 elif page == "Settings":
     st.write("Workbook:", store.path)

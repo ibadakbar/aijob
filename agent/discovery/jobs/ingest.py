@@ -19,6 +19,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from agent.activity_log import engine_done, engine_start, note, save_summary, scrape_done, scrape_start
 from agent.discovery.jobs.freehire_source import run_freehire_pack
 from agent.discovery.jobs.query_packs import pick_packs_for_dry_streak
 from agent.models.opportunity import (
@@ -110,6 +111,11 @@ def _visa_discover(
     sources: str | None = None,
 ) -> list[dict[str, Any]]:
     out_path = ROOT / "logs" / f"agent_visa_{tag}.json"
+    scrape_start(
+        f"visa_{tag}",
+        query=f"since={since} volume={volume} sources={sources or 'default'}",
+        note=f"timeout={timeout}s limit={limit}",
+    )
     cmd = [
         sys.executable,
         str(ROOT / "tools" / "visa_discover.py"),
@@ -132,11 +138,23 @@ def _visa_discover(
         cmd.extend(["--sources", sources])
     if volume:
         cmd.append("--volume")
-    return _run_cmd(cmd, out_path=out_path, timeout=timeout)
+    try:
+        rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        scrape_done(f"visa_{tag}", hits=len(rows), samples=rows)
+        return rows
+    except Exception as exc:  # noqa: BLE001
+        scrape_done(f"visa_{tag}", error=str(exc))
+        raise
 
 
 def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any]]:
     out_path = ROOT / "logs" / "agent_board_light.json"
+    scrape_start(
+        "board_scrape",
+        query=f"since={since} limit={limit}",
+        url="tools/board_scrape.py",
+        note=f"timeout={timeout}s",
+    )
     cmd = [
         sys.executable,
         str(ROOT / "tools" / "board_scrape.py"),
@@ -149,7 +167,13 @@ def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any
         "--scrape-hits",
         str(out_path),
     ]
-    return _run_cmd(cmd, out_path=out_path, timeout=timeout)
+    try:
+        rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        scrape_done("board_scrape", hits=len(rows), samples=rows)
+        return rows
+    except Exception as exc:  # noqa: BLE001
+        scrape_done("board_scrape", error=str(exc))
+        raise
 
 
 def _enrich_path_hints(job: dict[str, Any]) -> dict[str, Any]:
@@ -362,6 +386,10 @@ def run_job_discovery(
         pack_stats=state.get("pack_stats") or {},
         base_n=packs_per_cycle,
     )
+    engine_start(
+        "jobs",
+        f"cycle={cycle} dry_streak={dry_streak} mode={pack_mode} packs={[p.id for p in packs]}",
+    )
 
     # Widen freshness + force volume when dry
     effective_since = since
@@ -481,6 +509,7 @@ def run_job_discovery(
             log.warning("board_light failed: %s", exc)
             strategy_results["board_light"] = {"ok": False, "error": str(exc)}
 
+    note(f"jobs raw pool={len(all_jobs)} before gate (strategies={strategies_run})")
     jobs, gated, result = _gate_and_upsert(
         store,
         all_jobs,
@@ -580,6 +609,17 @@ def run_job_discovery(
     state["last_added"] = added
     state["pack_mode"] = pack_mode
     _save_search_state(state)
+
+    save_summary(
+        added=added,
+        updated=int(result.get("updated") or 0),
+        kept=len(gated.kept),
+        dropped=len(gated.dropped),
+    )
+    engine_done(
+        "jobs",
+        f"cycle={cycle} added={added} kept={len(gated.kept)} dry_streak={new_dry}",
+    )
 
     return {
         "ok": True,

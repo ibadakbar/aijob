@@ -43,7 +43,7 @@ The PC must stay **powered on**, **online**, and **not sleeping**. The agent doe
 | Jobs | `run-once --engine jobs` | **Intelligent multi-strategy + auto-improve:** rotating freehire packs + visa_fast + volume; if `added=0` dry streak → emergency visa/worldwide/PK packs, wider `since`, same-cycle escalation |
 | ATS / careers | `hunt-ats` / `--engine ats` | `board_scrape` (+ optional `harvest_boards`) |
 | Leads bridge | `--engine leads` | `leads_cli` + gated `leads_store` ingest |
-| Clients | `hunt-clients` | Worldwide buyers needing React/Next/TS; email/phone if published |
+| Clients | `hunt-clients` | HN + RemoteOK + Remotive (+ leads store); contact-chain for published email/phone/WA. Upwork/Fiverr = stubs (login) |
 | Founders | `hunt-founders` | YC/founders + founder-titled contacts from store |
 | Recruiters | `hunt-recruiters` | Published recruiter/talent emails |
 | Agencies | `hunt-agencies` | `partnership.is_agency` overflow partners |

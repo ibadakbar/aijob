@@ -59,11 +59,13 @@ engines:
     enabled: true
     discover: true
     limit: 50
+    public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
     prompt: >-
       Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK (and remote-international
       into those) that need a React OR Next.js OR TypeScript OR full-stack SaaS developer
       (freelance, contract, or project). Prefer published email or phone. Include New Zealand.
-      Exclude India / India-only / Bangalore / Mumbai roles.
+      Use public sources: Hacker News, RemoteOK, Remotive, YC. Exclude India / Bangalore / Mumbai.
+      Skip Upwork/Fiverr login walls — only public pages.
   founders:
     enabled: true
   recruiters:

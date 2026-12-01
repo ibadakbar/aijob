@@ -19,6 +19,7 @@ from typing import Any
 from agent.models.opportunity import OpportunityRecord, make_opportunity_id, now_discovered
 from agent.quality.contact_ladder import apply_contact_ladder_to_record, extract_published_phone
 from agent.quality.pipeline import apply_quality_gates
+from agent.activity_log import engine_done, engine_start, found_contact, note, save_summary
 from agent.scoring.scores import score_client
 from agent.storage.excel_store import ExcelStore
 
@@ -241,11 +242,35 @@ def run_client_discovery(
     store = store or ExcelStore()
     store.ensure_workbook()
     prompt = (prompt or "").strip() or DEFAULT_PROMPT
+    engine_start("clients", f"limit={limit} discover={discover}")
+    note(f"client prompt: {prompt[:140]}")
     disc: dict[str, Any] = {}
     if discover:
+        note("clients → running leads_cli discover…")
         disc = run_leads_cli_client_discover(prompt)
 
+    # Public boards: HN + RemoteOK + Remotive (Upwork/Fiverr stay stubs — no login scrape)
+    public_records: list[OpportunityRecord] = []
+    try:
+        from agent.discovery.clients.public_boards import fetch_public_client_leads
+
+        note("clients → scraping HN + RemoteOK + Remotive…")
+        public_records = fetch_public_client_leads(limit=min(40, limit * 2))
+    except Exception as exc:  # noqa: BLE001
+        disc = {**(disc or {}), "public_boards_error": str(exc)}
+        note(f"public_boards error: {exc}")
+
     records = harvest_clients_from_store(limit=limit * 3)
+    # Merge public board hits first (fresh demand)
+    seen_urls = {(r.source_url or "").rstrip("/").casefold() for r in public_records}
+    for r in records:
+        key = (r.source_url or "").rstrip("/").casefold()
+        if key and key in seen_urls:
+            continue
+        public_records.append(r)
+        if key:
+            seen_urls.add(key)
+    records = public_records
     # Prefer rows with any contact path
     records.sort(
         key=lambda r: (
@@ -267,6 +292,12 @@ def run_client_discovery(
                 cr = enrich_record_contact_chain(rec, max_pages=4)
                 if cr.get("changed"):
                     chain_hits += 1
+                    found_contact(
+                        company=rec.company,
+                        email=rec.contact_email or "",
+                        phone=rec.contact_phone or "",
+                        whatsapp=getattr(rec, "contact_whatsapp", "") or "",
+                    )
             except Exception:  # noqa: BLE001
                 continue
     except Exception:  # noqa: BLE001
@@ -282,17 +313,30 @@ def run_client_discovery(
     )
     # Keep client type only
     kept = [r for r in gated.kept if r.opportunity_type == "client"][:limit]
-    result = store.upsert_opportunities(kept, history_summary="client hunter worldwide + contact_chain")
+    result = store.upsert_opportunities(
+        kept, history_summary="client hunter: HN+RemoteOK+Remotive+store + contact_chain"
+    )
     store.record_source_run(
         "clients",
         success=True,
         new_records=result.get("added", 0),
         duplicates=result.get("updated", 0),
     )
+    save_summary(
+        added=int(result.get("added") or 0),
+        updated=int(result.get("updated") or 0),
+        kept=len(kept),
+        dropped=len(gated.dropped),
+    )
+    engine_done(
+        "clients",
+        f"added={result.get('added')} emails={sum(1 for r in kept if r.contact_email)} chain={chain_hits}",
+    )
     return {
         "ok": True,
         "discover": disc,
         "fetched": len(records),
+        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "remoteok", "remotive")]),
         "kept": len(kept),
         "dropped": len(gated.dropped),
         "gate": gated.stats,

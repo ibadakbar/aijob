@@ -20,6 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
+from agent.activity_log import found_contact, reading
 from agent.models.opportunity import OpportunityRecord, now_iso
 from agent.quality.contact_ladder import (
     extract_published_phone,
@@ -99,8 +100,16 @@ _FAKE_LOCAL = {
     "noreply",
     "no-reply",
     "donotreply",
+    "do-not-reply",
     "privacy",
     "webmaster",
+    "legal",
+    "press",
+    "unsubscribe",
+    "reasonableaccommodations",
+    "accommodations",
+    "eeo",
+    "compliance",
 }
 _FAKE_DOMAINS = {
     "example.com",
@@ -138,11 +147,12 @@ def _strip_html(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _fetch(url: str, *, timeout: int = _TIMEOUT) -> tuple[str, str]:
+def _fetch(url: str, *, timeout: int = _TIMEOUT, company: str = "", page: str = "") -> tuple[str, str]:
     """Return (final_url, html_text) or ("", "")."""
     url = (url or "").strip()
     if not url.startswith(("http://", "https://")):
         return "", ""
+    reading(url, company=company, page=page)
     try:
         req = Request(url, headers={"User-Agent": _UA, "Accept": "text/html,*/*"})
         with urlopen(req, timeout=timeout) as resp:
@@ -339,10 +349,11 @@ def enrich_record_contact_chain(
 
     # If seed is a directory (YC etc.), pull the real company website first
     expanded: list[str] = []
+    company = rec.company or ""
     for seed in seeds[:3]:
         host = (urlparse(seed).hostname or "").lower()
         if "ycombinator.com" in host:
-            _f, html = _fetch(seed, timeout=timeout)
+            _f, html = _fetch(seed, timeout=timeout, company=company, page="yc")
             if html:
                 pages_fetched += 1
                 chain_urls.append(_f or seed)
@@ -384,7 +395,7 @@ def enrich_record_contact_chain(
         expanded = [s for s in seeds if _host_ok(s)][:2]
 
     for seed in expanded[:2]:
-        final, html = _fetch(seed, timeout=timeout)
+        final, html = _fetch(seed, timeout=timeout, company=company, page="home")
         if not html:
             continue
         pages_fetched += 1
@@ -399,7 +410,7 @@ def enrich_record_contact_chain(
                 break
             if page.rstrip("/").casefold() in {u.rstrip("/").casefold() for u in chain_urls}:
                 continue
-            f2, h2 = _fetch(page, timeout=timeout)
+            f2, h2 = _fetch(page, timeout=timeout, company=company, page="contact-chain")
             if not h2:
                 continue
             pages_fetched += 1
@@ -463,6 +474,12 @@ def enrich_record_contact_chain(
             changed = True
 
     if changed:
+        found_contact(
+            company=company,
+            email=rec.contact_email or "",
+            phone=getattr(rec, "contact_phone", "") or "",
+            whatsapp=getattr(rec, "contact_whatsapp", "") or "",
+        )
         note = "contact_chain=" + ",".join(chain_urls[:4])
         if rec.evidence:
             if "contact_chain=" not in rec.evidence:

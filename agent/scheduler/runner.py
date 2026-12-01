@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from agent.activity_log import banner, engine_done, engine_start, note
 from agent.discovery.agencies.collect import run_agency_discovery
 from agent.discovery.clients.hunt import run_client_discovery
 from agent.discovery.clients.ingest import ingest_leads_store, run_leads_discover
@@ -372,6 +373,9 @@ class AgentRunner:
         state["pid"] = os.getpid()
         save_state(state)
         self.log.info("Agent started pid=%s (Excel store=%s)", os.getpid(), self.store.path)
+        banner(f"AGENT LIVE pid={os.getpid()} workbook={self.store.path}")
+        note("Watch live scrapes: Get-Content logs\\agent_activity.log -Wait")
+        note("Also: logs\\agent.log | Dashboard → Logs")
 
         def _handle_sig(*_args):
             self.log.info("Shutdown signal received")
@@ -478,10 +482,20 @@ class AgentRunner:
                     continue
                 if self._due(key, interval, state):
                     try:
+                        if key not in ("jobs", "clients"):
+                            engine_start(key)
                         r = fn()
                         self.log.info("%s result: %s", key, r)
+                        if isinstance(r, dict):
+                            note(
+                                f"{key} summary: added={r.get('added')} kept={r.get('kept')} "
+                                f"fetched={r.get('fetched')} error={r.get('error') or '-'}"
+                            )
+                        if key not in ("jobs", "clients"):
+                            engine_done(key)
                     except Exception as exc:  # noqa: BLE001
                         self.log.exception("%s worker failed: %s", key, exc)
+                        note(f"{key} FAILED: {exc}")
                     self._mark(key, state)
             save_state(state)
             time.sleep(5)
