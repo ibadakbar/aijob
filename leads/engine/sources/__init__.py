@@ -4,12 +4,17 @@ from .arbeitnow_leads import ArbeitnowLeadsSource
 from .ats_leads import AshbyLeadsSource, GreenhouseLeadsSource, LeverLeadsSource
 from .base import FetchResult, LeadSourceAdapter, SourceMeta, StubAdapter
 from .fixture import FixtureSource
+from .hackernews_demand import HackerNewsDemandSource
+from .remoteok_leads import RemoteOKLeadsSource
 from .remotive import RemotiveSource
 from .stubs import STUB_SOURCES
 from .yc_companies import YCCompaniesSource
 
 LIVE_SOURCES: dict[str, type[LeadSourceAdapter]] = {
     "remotive": RemotiveSource,
+    "remoteok": RemoteOKLeadsSource,
+    "hackernews": HackerNewsDemandSource,
+    "hn": HackerNewsDemandSource,  # alias
     "arbeitnow": ArbeitnowLeadsSource,
     "greenhouse": GreenhouseLeadsSource,
     "ashby": AshbyLeadsSource,
@@ -68,6 +73,8 @@ __all__ = [
     "SourceMeta",
     "StubAdapter",
     "RemotiveSource",
+    "RemoteOKLeadsSource",
+    "HackerNewsDemandSource",
     "ArbeitnowLeadsSource",
     "GreenhouseLeadsSource",
     "AshbyLeadsSource",

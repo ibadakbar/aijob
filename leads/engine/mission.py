@@ -20,10 +20,20 @@ OpportunityKind = Literal[
 ]
 
 ALL_LIVE = list(LIVE_SOURCES.keys())
-DEFAULT_JOB_SOURCES = ["remotive", "arbeitnow", "greenhouse", "ashby", "lever"]
+DEFAULT_JOB_SOURCES = [
+    "remotive",
+    "remoteok",
+    "hackernews",
+    "arbeitnow",
+    "greenhouse",
+    "ashby",
+    "lever",
+]
 # Full public arsenal for "find leads" / worldwide missions (no stubs).
 WORLD_LEAD_SOURCES = [
     "remotive",
+    "remoteok",
+    "hackernews",
     "arbeitnow",
     "greenhouse",
     "ashby",
@@ -140,7 +150,11 @@ def _sources_for(kinds: list[OpportunityKind], text: str) -> list[str]:
                 sources.append(s)
     if "agency_partner" in kinds or "direct_client" in kinds or "hidden_signal" in kinds:
         # Public boards still help; agent WebSearch covers the rest.
-        for s in ("remotive", "arbeitnow", "ycombinator"):
+        for s in ("remotive", "remoteok", "hackernews", "arbeitnow", "ycombinator"):
+            if s not in sources:
+                sources.append(s)
+    if any(k in ("freelance", "contract", "direct_client") for k in kinds):
+        for s in ("hackernews", "remoteok", "remotive"):
             if s not in sources:
                 sources.append(s)
     # Y Combinator directory: startups + published founder LinkedIn (no private emails)
@@ -163,7 +177,12 @@ def _sources_for(kinds: list[OpportunityKind], text: str) -> list[str]:
         if s not in LIVE_SOURCES:
             continue
         # Prefer canonical name over alias
-        canon = "ycombinator" if s == "yc" else s
+        if s == "yc":
+            canon = "ycombinator"
+        elif s == "hn":
+            canon = "hackernews"
+        else:
+            canon = s
         if canon not in deduped:
             deduped.append(canon)
     return deduped or list(WORLD_LEAD_SOURCES)

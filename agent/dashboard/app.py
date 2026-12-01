@@ -1,0 +1,662 @@
+"""Streamlit dashboard — reads Excel; does not run the agent loop."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Optional
+
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import importlib
+
+# Drop cached agent.* so Streamlit soft-reruns pick up new symbols from disk.
+for _mod_name in list(sys.modules):
+    if _mod_name == "agent" or _mod_name.startswith("agent."):
+        del sys.modules[_mod_name]
+importlib.invalidate_caches()
+
+from agent.apply_assist import (  # noqa: E402
+    CANDIDATE,
+    is_arbeitnow,
+    prepare_application,
+    rank_apply_candidates,
+)
+from agent.models.opportunity import (  # noqa: E402
+    OpportunityRecord,
+    format_12h,
+    format_found_at,
+    parse_datetime_flexible,
+)
+from agent.scheduler.runner import (  # noqa: E402
+    is_agent_alive,
+    live_status,
+    load_control,
+    load_state,
+    request_stop_agent,
+    set_control,
+    start_agent_process,
+)
+from agent.storage.excel_store import ExcelStore  # noqa: E402
+
+st.set_page_config(page_title="Opportunity Agent", layout="wide", page_icon="🛰️")
+
+
+def _agent_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "agent" / "cli.py"), *args],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _parse_day(value: str) -> Optional[date]:
+    if not value:
+        return None
+    raw = str(value).strip()
+    # Prefer full datetime (incl. 12h AM/PM), then date-only
+    for fmt in (
+        "%Y-%m-%d %I:%M:%S %p",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%d-%m-%Y",
+    ):
+        try:
+            chunk = raw[:22].strip() if "%p" in fmt else raw[:19].replace("T", " ")
+            if fmt.endswith("%Y-%m-%d") or fmt in ("%Y/%m/%d", "%d-%m-%Y"):
+                chunk = raw[:10]
+            return datetime.strptime(chunk, fmt).date()
+        except ValueError:
+            continue
+    # Fallback: first 10 chars as YYYY-MM-DD
+    try:
+        return datetime.strptime(raw[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _row_day(r: OpportunityRecord, field: str) -> Optional[date]:
+    if field == "Posted":
+        return _parse_day(r.posted_date) or _parse_day(r.discovered_date)
+    # "Found at" / Discovered
+    return _parse_day(r.discovered_date) or _parse_day(r.posted_date)
+
+
+def _date_bounds(rows: list[OpportunityRecord], field: str) -> tuple[date, date]:
+    days = [d for r in rows if (d := _row_day(r, field)) is not None]
+    today = date.today()
+    if not days:
+        return today - timedelta(days=7), today
+    return min(days), max(days)
+
+
+def render_date_filter(
+    rows: list[OpportunityRecord],
+    *,
+    key_prefix: str,
+) -> tuple[list[OpportunityRecord], str]:
+    """Day-by-day / range filter. Returns (filtered_rows, caption)."""
+    field = st.radio(
+        "Date field",
+        ["Found at", "Posted"],
+        horizontal=True,
+        key=f"{key_prefix}_date_field",
+    )
+    lo, hi = _date_bounds(rows, field)
+    today = date.today()
+    # Clamp defaults into available range
+    default_day = min(max(today, lo), hi)
+
+    mode = st.radio(
+        "Date filter",
+        ["All dates", "Today", "Single day", "Date range"],
+        horizontal=True,
+        key=f"{key_prefix}_date_mode",
+        index=2 if lo == hi else 0,
+    )
+
+    start: Optional[date] = None
+    end: Optional[date] = None
+    if mode == "Today":
+        start = end = today
+    elif mode == "Single day":
+        c1, c2, c3 = st.columns([1, 2, 1])
+        with c1:
+            if st.button("← Prev", key=f"{key_prefix}_prev"):
+                st.session_state[f"{key_prefix}_day"] = (
+                    _parse_day(str(st.session_state.get(f"{key_prefix}_day", default_day)))
+                    or default_day
+                ) - timedelta(days=1)
+        with c3:
+            if st.button("Next →", key=f"{key_prefix}_next"):
+                st.session_state[f"{key_prefix}_day"] = (
+                    _parse_day(str(st.session_state.get(f"{key_prefix}_day", default_day)))
+                    or default_day
+                ) + timedelta(days=1)
+        if f"{key_prefix}_day" not in st.session_state:
+            st.session_state[f"{key_prefix}_day"] = default_day
+        # Keep picker in bounds when possible
+        cur = st.session_state[f"{key_prefix}_day"]
+        if isinstance(cur, str):
+            cur = _parse_day(cur) or default_day
+        if cur < lo:
+            cur = lo
+        if cur > hi:
+            cur = hi
+        st.session_state[f"{key_prefix}_day"] = cur
+        with c2:
+            picked = st.date_input(
+                "Day",
+                value=cur,
+                min_value=lo,
+                max_value=hi,
+                key=f"{key_prefix}_day_picker",
+            )
+        if isinstance(picked, tuple):
+            picked = picked[0] if picked else cur
+        st.session_state[f"{key_prefix}_day"] = picked
+        start = end = picked
+    elif mode == "Date range":
+        rng = st.date_input(
+            "From → To",
+            value=(lo, hi),
+            min_value=lo,
+            max_value=hi,
+            key=f"{key_prefix}_range",
+        )
+        if isinstance(rng, tuple) and len(rng) == 2:
+            start, end = rng[0], rng[1]
+        elif isinstance(rng, date):
+            start = end = rng
+
+    if mode == "All dates" or start is None or end is None:
+        return rows, "all dates"
+
+    if start > end:
+        start, end = end, start
+
+    filtered: list[OpportunityRecord] = []
+    for r in rows:
+        d = _row_day(r, field)
+        if d is None:
+            continue  # undated hidden when a date filter is active
+        if start <= d <= end:
+            filtered.append(r)
+
+    if start == end:
+        label = f"{field.lower()} = {start.isoformat()}"
+    else:
+        label = f"{field.lower()} {start.isoformat()} → {end.isoformat()}"
+    return filtered, label
+
+
+def _found_at_sort_key(r: OpportunityRecord) -> datetime:
+    """Newest Found-at first; missing times sort last."""
+    dt = parse_datetime_flexible(r.discovered_date)
+    return dt or datetime.min
+
+
+def sort_newest_found(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
+    """Latest finds on top; score breaks ties."""
+    return sorted(
+        rows,
+        key=lambda r: (_found_at_sort_key(r), float(r.opportunity_score or 0)),
+        reverse=True,
+    )
+
+
+def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
+    data = []
+    for r in sort_newest_found(rows):
+        data.append(
+            {
+                "Found at": format_found_at(r.discovered_date),
+                "Score": r.opportunity_score,
+                "Grade": r.grade,
+                "Type": r.opportunity_type,
+                "Company": r.company,
+                "Title": r.role_or_title,
+                "Path": r.path,
+                "Remote": r.remote_type,
+                "Visa": r.visa_sponsorship,
+                "Email": r.contact_email,
+                "Phone": getattr(r, "contact_phone", "") or "",
+                "WhatsApp": getattr(r, "contact_whatsapp", "") or "",
+                "LinkedIn": r.linkedin_url,
+                "Intent": r.intent_classification,
+                "Source": r.source_name,
+                "URL": r.source_url,
+                "Status": r.status,
+                # Posted = listing publish date only (no fake 12:00 AM)
+                "Posted": format_12h(r.posted_date) if r.posted_date else "",
+            }
+        )
+    return data
+
+
+store = ExcelStore()
+store.ensure_workbook()
+
+st.title("Opportunity Discovery Agent")
+st.caption("Excel-only persistence · dashboard does not own the background worker")
+
+_HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
+
+page = st.sidebar.radio(
+    "Pages",
+    [
+        "Overview",
+        "Apply Assist",
+        "All Opportunities",
+        "Jobs",
+        "Clients",
+        "Contracts & Freelance",
+        "Founders & Clients",
+        "Recruiters",
+        "Agencies",
+        "Companies",
+        "Contacts",
+        "Source Performance",
+        "Search Configuration",
+        "Logs",
+        "Settings",
+    ],
+)
+hide_expired = st.sidebar.checkbox(
+    "Hide expired / closed (>3 months)",
+    value=True,
+    help="Listings older than 3 months are auto-marked expired and hidden by default.",
+)
+
+
+def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
+    if not hide_expired:
+        return rows
+    return [r for r in rows if (r.status or "").strip().lower() not in _HIDE_EXPIRED]
+
+# Sidebar controls — Start launches a detached worker that survives Streamlit reruns
+# (search / filters / page changes do NOT stop the agent).
+c1, c2, c3, c4 = st.sidebar.columns(4)
+if c1.button("Start", help="Launch background agent; keeps running until you press Stop"):
+    result = start_agent_process()
+    if result.get("already_running"):
+        st.sidebar.success(f"Agent already running (pid {result.get('pid')})")
+    else:
+        st.sidebar.success(f"Agent started (pid {result.get('pid')}) — keeps running until Stop")
+if c2.button("Pause"):
+    if is_agent_alive():
+        set_control("pause")
+        st.sidebar.warning("Agent paused (still alive — Resume to continue)")
+    else:
+        st.sidebar.error("Agent not running — press Start first")
+if c3.button("Resume"):
+    if is_agent_alive():
+        set_control("run")
+        st.sidebar.success("Agent resumed")
+    else:
+        result = start_agent_process()
+        st.sidebar.success(f"Agent was stopped — restarted (pid {result.get('pid')})")
+if c4.button("Stop", help="Manually stop the background agent"):
+    result = request_stop_agent(force=True)
+    st.sidebar.info("Agent stopped" if result.get("stopped") else f"Stop signaled: {result}")
+
+if st.sidebar.button("Run discovery now"):
+    if not is_agent_alive():
+        start_agent_process()
+        time.sleep(1.5)
+    set_control("run_now")
+    st.sidebar.success("Discovery pass signaled (agent keeps running)")
+
+if st.sidebar.button("Backup workbook"):
+    path = store.backup("dashboard")
+    st.sidebar.success(f"Backup: {path.name}")
+
+if st.sidebar.button("Open data folder"):
+    st.sidebar.code(str(ROOT / "data"))
+
+stats = store.get_statistics()
+state = load_state()
+control = load_control()
+agent_live = live_status()
+
+if page == "Overview":
+    st.subheader("Live metrics (from Excel)")
+    cols = st.columns(5)
+    cols[0].metric("Total", stats.get("total_opportunities", 0))
+    cols[1].metric("New today", stats.get("new_today", 0))
+    cols[2].metric("Grade A", stats.get("grade_a", 0))
+    cols[3].metric("Jobs", stats.get("jobs", 0))
+    cols[4].metric("Contracts", stats.get("contracts", 0))
+    cols2 = st.columns(5)
+    cols2[0].metric("Clients", stats.get("clients", 0))
+    cols2[1].metric("Founders", stats.get("founders", 0))
+    cols2[2].metric("Recruiters", stats.get("recruiters", 0))
+    cols2[3].metric("Emails / phones", f"{stats.get('public_emails', 0)} / {stats.get('public_phones', 0)}")
+    cols2[4].metric("Agent", agent_live.get("status", "unknown"))
+    st.write("Last discovery:", stats.get("last_discovery") or "—")
+    st.write("Last Excel update:", stats.get("last_excel_update") or "—")
+    st.write(
+        "Agent process:",
+        f"pid {agent_live.get('pid')}" if agent_live.get("alive") else "not running",
+        "· Control:",
+        control,
+    )
+    if agent_live.get("alive"):
+        st.success(
+            "Agent is running in the background. Searching / filtering the table "
+            "only refreshes this page — it will **not** stop the agent. Press **Stop** to end it."
+        )
+    else:
+        st.warning(
+            "Agent is stopped. Press **Start** in the sidebar — it stays up until you press **Stop** "
+            "(PC must stay on / awake for continuous discovery)."
+        )
+
+    st.subheader("Excel opportunities (live)")
+    ov_rows = _visible_rows(store.load_all_opportunities())
+    ov_rows, date_label = render_date_filter(ov_rows, key_prefix="overview")
+    ov_q = st.text_input("Filter company / title", key="overview_search")
+    ov_min = st.slider("Min score", 0, 100, 0, key="overview_min_score")
+    filtered = []
+    for r in ov_rows:
+        if r.opportunity_score < ov_min:
+            continue
+        blob = f"{r.company} {r.role_or_title}".lower()
+        if ov_q and ov_q.lower() not in blob:
+            continue
+        filtered.append(r)
+    ov_data = rows_to_table(filtered)
+    st.dataframe(ov_data, use_container_width=True, height=480)
+    st.caption(
+        f"{len(ov_data)} rows · newest Found at on top · "
+        f"Found at = when found · Posted = date only · {date_label}"
+    )
+
+elif page == "Apply Assist":
+    st.subheader("Apply Assist — review before you send")
+    st.caption(
+        "Opens the apply URL and builds email / form drafts for **you** to paste. "
+        "Nothing is submitted automatically. Arbeitnow listings are listed first "
+        "(they usually redirect to the employer ATS)."
+    )
+    all_rows = _visible_rows(store.load_all_opportunities())
+    candidates = rank_apply_candidates(all_rows)
+    only_an = st.checkbox("Arbeitnow only", value=False, key="apply_arbeitnow_only")
+    if only_an:
+        candidates = [r for r in candidates if is_arbeitnow(r)]
+    min_sc = st.slider("Min score", 0, 100, 40, key="apply_min_score")
+    candidates = [r for r in candidates if float(r.opportunity_score or 0) >= min_sc]
+
+    if not candidates:
+        st.warning("No applyable rows (need URL or email; not expired/applied).")
+    else:
+        labels = [
+            (
+                f"{'AN · ' if is_arbeitnow(r) else ''}"
+                f"{r.grade or '-'} {int(r.opportunity_score or 0)} · {r.company} — {r.role_or_title}"
+            )
+            for r in candidates[:80]
+        ]
+        pick = st.selectbox("Choose listing", options=list(range(len(labels))), format_func=lambda i: labels[i])
+        rec = candidates[pick]
+        st.write(
+            f"**{rec.company}** — {rec.role_or_title}  \n"
+            f"Source: `{rec.source_name or '—'}` · Path {rec.path or '—'} · "
+            f"Status `{rec.status}` · Visa `{rec.visa_sponsorship or '—'}`"
+        )
+        if rec.source_url:
+            st.markdown(f"[Open listing URL]({rec.source_url})")
+        if rec.contact_email:
+            st.write("Contact email:", rec.contact_email)
+
+        c1, c2, c3 = st.columns(3)
+        do_url = c1.checkbox("Open apply URL in browser", value=True)
+        do_mail = c2.checkbox("Open mail draft (mailto)", value=False)
+        do_save = c3.checkbox("Save markdown draft", value=True)
+
+        if st.button("Prepare apply packet", type="primary"):
+            packet = prepare_application(
+                rec,
+                open_url=do_url,
+                open_mail=do_mail and bool(rec.contact_email),
+                save_draft=do_save,
+            )
+            st.session_state["apply_packet"] = packet.to_dict()
+            store.update_opportunity_fields(
+                rec.id,
+                status="drafted" if (rec.status or "").lower() in ("", "new", "qualified", "needs_review") else None,
+                notes_append=f"[apply-assist {packet.draft_path or 'no-file'}]",
+                next_action="review_and_submit_manually",
+            )
+            st.success(
+                "Packet ready. Review below, then submit yourself on the employer site. "
+                + (f"Draft saved: `{packet.draft_path}`" if packet.draft_path else "")
+            )
+
+        packet_data = st.session_state.get("apply_packet")
+        if packet_data and packet_data.get("opportunity_id") == rec.id:
+            st.markdown("### Email subject")
+            st.code(packet_data.get("subject") or "", language=None)
+            st.markdown("### Email body")
+            st.text_area("body", value=packet_data.get("email_body") or "", height=280, label_visibility="collapsed")
+            st.markdown("### Short pitch")
+            st.code(packet_data.get("short_pitch") or "", language=None)
+            st.markdown("### Form answers")
+            st.json(packet_data.get("form_answers") or {})
+            st.markdown("### Checklist")
+            for item in packet_data.get("checklist") or []:
+                st.write(f"- [ ] {item}")
+            st.info(packet_data.get("notes") or "")
+            st.caption(f"Candidate profile used: {CANDIDATE['name']} · {CANDIDATE['email']}")
+
+            m1, m2 = st.columns(2)
+            if m1.button("I submitted — mark Applied"):
+                store.update_opportunity_fields(
+                    rec.id,
+                    status="applied",
+                    notes_append=f"[manual-applied {datetime.now().strftime('%Y-%m-%d %H:%M')}]",
+                    next_action="await_response",
+                )
+                st.success("Marked applied in Excel.")
+            if m2.button("Skip / not a fit"):
+                store.update_opportunity_fields(
+                    rec.id,
+                    status="skipped",
+                    notes_append="[skipped via apply-assist]",
+                    next_action="",
+                )
+                st.warning("Marked skipped.")
+
+elif page == "Clients":
+    st.subheader("Clients — buyers needing your stack")
+    st.caption(
+        "Worldwide client/project demand matched to your profile (React / Next / TS / full-stack). "
+        "Email & phone only when published on a public source — never invented. "
+        "Run: `python agent\\cli.py hunt-clients`"
+    )
+    rows = [
+        r
+        for r in _visible_rows(store.load_all_opportunities())
+        if r.opportunity_type.lower() == "client"
+    ]
+    rows, date_label = render_date_filter(rows, key_prefix="clients")
+    f1, f2, f3 = st.columns(3)
+    only_email = f1.checkbox("Has email", value=False, key="clients_email")
+    only_phone = f2.checkbox("Has phone", value=False, key="clients_phone")
+    only_contact = f3.checkbox("Any contact (email/phone/LinkedIn)", value=False, key="clients_any")
+    min_score = st.slider("Min score", 0, 100, 0, key="clients_min")
+    grade = st.multiselect(
+        "Grade", ["A", "B", "C", "Low"], default=["A", "B", "C", "Low"], key="clients_grade"
+    )
+    q = st.text_input("Search company / need", key="clients_q")
+    filtered = []
+    for r in rows:
+        if r.opportunity_score < min_score:
+            continue
+        if r.grade and r.grade not in grade:
+            continue
+        if only_email and not r.contact_email:
+            continue
+        if only_phone and not getattr(r, "contact_phone", ""):
+            continue
+        if only_contact and not (
+            r.contact_email
+            or getattr(r, "contact_phone", "")
+            or getattr(r, "contact_whatsapp", "")
+            or r.linkedin_url
+        ):
+            continue
+        blob = f"{r.company} {r.role_or_title} {r.description}".lower()
+        if q and q.lower() not in blob:
+            continue
+        filtered.append(r)
+    client_view = []
+    for r in sort_newest_found(filtered):
+        client_view.append(
+            {
+                "Found at": format_found_at(r.discovered_date),
+                "Score": r.opportunity_score,
+                "Grade": r.grade,
+                "Company": r.company,
+                "Need / Title": r.role_or_title,
+                "Email": r.contact_email,
+                "Phone": getattr(r, "contact_phone", "") or "",
+                "WhatsApp": getattr(r, "contact_whatsapp", "") or "",
+                "LinkedIn": r.linkedin_url,
+                "Budget": r.salary_or_budget,
+                "Location": r.location,
+                "Remote": r.remote_type,
+                "Intent": r.intent_classification,
+                "Source": r.source_name,
+                "URL": r.source_url,
+                "Status": r.status,
+            }
+        )
+    st.dataframe(client_view, use_container_width=True, height=520)
+    with_email = sum(1 for r in filtered if r.contact_email)
+    with_phone = sum(1 for r in filtered if getattr(r, "contact_phone", ""))
+    st.caption(
+        f"{len(client_view)} clients · email {with_email} · phone {with_phone} · "
+        f"{date_label} · {store.path}"
+    )
+    if st.button("Hunt clients now", key="clients_hunt_btn"):
+        from agent.discovery.clients.hunt import run_client_discovery
+
+        with st.spinner("Hunting clients (leads radar + store)…"):
+            result = run_client_discovery(store, discover=True)
+        st.success(
+            f"Fetched {result.get('fetched')} · kept {result.get('kept')} · "
+            f"added {result.get('added')} · email {result.get('with_email')} · "
+            f"phone {result.get('with_phone')}"
+        )
+        st.json(result.get("gate") or {})
+
+elif page in (
+    "All Opportunities",
+    "Jobs",
+    "Contracts & Freelance",
+    "Founders & Clients",
+    "Recruiters",
+    "Agencies",
+    "Companies",
+):
+    rows = _visible_rows(store.load_all_opportunities())
+    type_filter = {
+        "Jobs": {"job"},
+        "Contracts & Freelance": {"contract", "freelance"},
+        "Founders & Clients": {"founder"},
+        "Recruiters": {"recruiter"},
+        "Agencies": {"agency"},
+        "Companies": {"company"},
+    }.get(page)
+    if type_filter:
+        rows = [r for r in rows if r.opportunity_type.lower() in type_filter]
+
+    rows, date_label = render_date_filter(rows, key_prefix=page.replace(" ", "_").lower())
+    min_score = st.slider("Min score", 0, 100, 0)
+    grade = st.multiselect("Grade", ["A", "B", "C", "Low"], default=["A", "B", "C", "Low"])
+    q = st.text_input("Search company / title")
+    filtered = []
+    for r in rows:
+        if r.opportunity_score < min_score:
+            continue
+        if r.grade and r.grade not in grade:
+            continue
+        blob = f"{r.company} {r.role_or_title}".lower()
+        if q and q.lower() not in blob:
+            continue
+        filtered.append(r)
+    data = rows_to_table(filtered)
+    st.dataframe(data, use_container_width=True, height=520)
+    st.caption(
+        f"{len(data)} rows · newest on top · "
+        f"Found at = current time when saved · Posted = listing publish date · "
+        f"{date_label} · {store.path}"
+    )
+
+elif page == "Contacts":
+    rows = [r for r in _visible_rows(store.load_all_opportunities()) if r.contact_email]
+    rows, date_label = render_date_filter(rows, key_prefix="contacts")
+    st.dataframe(
+        [
+            {
+                "Company": r.company,
+                "Name": r.contact_name,
+                "Position": r.contact_position,
+                "Email": r.contact_email,
+                "Status": r.email_status,
+                "LinkedIn": r.linkedin_url,
+                "Source": r.source_url,
+                "Found at": format_found_at(r.discovered_date),
+            }
+            for r in rows
+        ],
+        use_container_width=True,
+    )
+    st.caption(f"{len(rows)} contacts · {date_label}")
+
+elif page == "Source Performance":
+    st.write("See `Source Performance` sheet in the workbook for per-source runs.")
+    st.code(str(store.path))
+
+elif page == "Search Configuration":
+    cfg = ROOT / "agent" / "config" / "default.yaml"
+    st.code(cfg.read_text(encoding="utf-8") if cfg.exists() else "missing config", language="yaml")
+
+elif page == "Logs":
+    st.caption("Live scrape trail — what the agent is reading right now")
+    activity = ROOT / "logs" / "agent_activity.log"
+    log_path = ROOT / "logs" / "agent.log"
+    if activity.exists():
+        st.subheader("Activity (scrape / read / save)")
+        st.code(activity.read_text(encoding="utf-8")[-12000:], language="text")
+    else:
+        st.write("No agent_activity.log yet — start the agent once.")
+    if log_path.exists():
+        with st.expander("Full agent.log (technical)"):
+            st.text(log_path.read_text(encoding="utf-8")[-8000:])
+    st.json({"state": state, "control": control})
+    st.code(
+        "Watch live in PowerShell:\n"
+        "Get-Content D:\\jobboard\\ai-job-search\\logs\\agent_activity.log -Wait -Tail 50",
+        language="powershell",
+    )
+
+elif page == "Settings":
+    st.write("Workbook:", store.path)
+    st.write("Backups:", ROOT / "backups")
+    st.write("Existing `/scrape` and `/leads` workflows are unchanged.")
+    st.write("Agent Excel store is additive and is the persistent opportunity SoT for the 24/7 worker.")

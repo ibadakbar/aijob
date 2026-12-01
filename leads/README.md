@@ -59,6 +59,8 @@ Plans include opportunity kinds, sources to search, freshness, max results (up t
 | Source | Notes |
 |--------|--------|
 | **Remotive** | Public API `https://remotive.com/api/remote-jobs`. Attribute Remotive; link back to listing URLs; keep request volume low (≈≤4/day). |
+| **RemoteOK (`remoteok`)** | Public JSON `https://remoteok.com/api`. Worldwide remote; attribute/link back to RemoteOK. |
+| **Hacker News (`hackernews` / `hn`)** | HN Search API (Algolia). Public “looking for / freelance / contract” demand posts; email only if in the post text. |
 | **Arbeitnow** | Reuses `job_scraper` Arbeitnow adapter (visa-friendly software roles). |
 | **Greenhouse / Ashby / Lever** | Public ATS APIs; **curated** board tokens only (`job_scraper/boards.json`). |
 | **Y Combinator (`ycombinator` / `yc`)** | Public YC directory (Algolia search-only key + yc-oss fallback). Returns **app/company name**, batch, website, hiring flag, and **founder names + LinkedIn** when published on the YC page. Does **not** scrape private co-founder emails. |
@@ -76,7 +78,7 @@ Missing emails, salaries, or domains stay empty / listed under `missing_informat
 
 ## Stubs (not scraped)
 
-Upwork, Contra, Wellfound, LinkedIn posts — documented in `engine/sources/stubs.py`. The `/leads` agent may use **WebSearch** for public pages only; never bypass login/CAPTCHA.
+Upwork, Fiverr, Freelancer.com, Contra, Wellfound, LinkedIn posts — documented in `engine/sources/stubs.py` (login / ToS). Use **hackernews + remoteok + remotive** instead for public freelance/client demand. The `/leads` agent may use **WebSearch** for public pages only; never bypass login/CAPTCHA.
 
 ## Intent classes
 
