@@ -317,6 +317,9 @@ class AgentRunner:
                 visa_fast_timeout=int(jobs_cfg.get("visa_fast_timeout", 240)),
                 visa_volume_timeout=int(jobs_cfg.get("visa_volume_timeout", 420)),
                 board_timeout=int(jobs_cfg.get("board_timeout", 300)),
+                linkedin_depth=bool(jobs_cfg.get("linkedin_depth", True)),
+                linkedin_max_queries=int(jobs_cfg.get("linkedin_max_queries", 6)),
+                linkedin_timeout=int(jobs_cfg.get("linkedin_timeout", 60)),
             )
         if engine in ("all", "ats", "jobs") and self._engine_on("companies", True):
             self.log.info("Running ATS/careers deep crawl")
@@ -348,11 +351,19 @@ class AgentRunner:
                 prompt=str(ccfg.get("prompt") or ""),
             )
         if engine in ("all", "founders") and self._engine_on("founders", True):
-            results["founders"] = run_founder_discovery(self.store)
+            fcfg = self._engines.get("founders") or {}
+            results["founders"] = run_founder_discovery(
+                self.store,
+                live_yc=bool(fcfg.get("live_yc", True)),
+            )
         if engine in ("all", "recruiters") and self._engine_on("recruiters", True):
             results["recruiters"] = run_recruiter_discovery(self.store)
         if engine in ("all", "agencies") and self._engine_on("agencies", True):
-            results["agencies"] = run_agency_discovery(self.store)
+            acfg = self._engines.get("agencies") or {}
+            results["agencies"] = run_agency_discovery(
+                self.store,
+                discover=bool(acfg.get("discover", True)),
+            )
         if engine in ("all", "enrichment", "enrich") and self._engine_on("enrichment", True):
             self.log.info("Running public contact-chain enrichment")
             ecfg = self._engines.get("enrichment") or {}
@@ -444,6 +455,9 @@ class AgentRunner:
                     visa_fast_timeout=int(jcfg.get("visa_fast_timeout", 240)),
                     visa_volume_timeout=int(jcfg.get("visa_volume_timeout", 420)),
                     board_timeout=int(jcfg.get("board_timeout", 300)),
+                    linkedin_depth=bool(jcfg.get("linkedin_depth", True)),
+                    linkedin_max_queries=int(jcfg.get("linkedin_max_queries", 6)),
+                    linkedin_timeout=int(jcfg.get("linkedin_timeout", 60)),
                 )
 
             ecfg = self._engines.get("enrichment") or {}

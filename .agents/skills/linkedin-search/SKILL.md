@@ -37,6 +37,7 @@ Run it on your own responsibility.
 - Search for job openings in a given location (any country/city) or remotely
 - Filter by recency (posted today / last 7 / 14 / 30 days) or workplace type (remote/hybrid/onsite)
 - Get the full description of a specific job listing
+- **Depth packs for this fork:** run multiple Path A (Remote + worldwide/visa) and Path B (sponsor hub cities) queries per session — see `.claude/skills/job-scraper/search-queries.md` § Deep LinkedIn CLI packs. The Excel agent also runs `agent/discovery/jobs/linkedin_depth.py` / `python agent/cli.py hunt-linkedin`.
 
 ## Commands
 

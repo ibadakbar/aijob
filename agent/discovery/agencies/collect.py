@@ -1,12 +1,16 @@
-"""Agency partnership hunter — leads with partnership.is_agency from store."""
+"""Agency partnership hunter — leads_store + optional radar discover."""
 
 from __future__ import annotations
 
 import json
+import logging
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from agent.activity_log import note
 from agent.models.opportunity import OpportunityRecord, make_opportunity_id, now_discovered
 from agent.quality.contact_ladder import apply_contact_ladder_to_record
 from agent.quality.pipeline import apply_quality_gates
@@ -15,13 +19,56 @@ from agent.storage.excel_store import ExcelStore
 
 ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
+log = logging.getLogger("opportunity_agent")
+
+AGENCY_PROMPT = (
+    "Find software agencies / studios / white-label partners in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK "
+    "that need overflow React OR Next.js OR TypeScript capacity THIS WEEK "
+    "(subcontract, partnership, white-label). Prefer published email. "
+    "Exclude India. Skip Upwork/Fiverr login walls — public pages only."
+)
 
 
-def run_agency_discovery(store: ExcelStore | None = None, *, limit: int = 25) -> dict[str, Any]:
+def _run_agency_discover(prompt: str = AGENCY_PROMPT) -> dict[str, Any]:
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tools" / "leads_cli.py"),
+                "discover",
+                "--prompt",
+                prompt,
+                "--mode",
+                "radar",
+                "--yes",
+                "--format",
+                "json",
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=480,
+        )
+        return {"ok": proc.returncode == 0, "returncode": proc.returncode}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+def run_agency_discovery(
+    store: ExcelStore | None = None,
+    *,
+    limit: int = 25,
+    discover: bool = True,
+) -> dict[str, Any]:
     store = store or ExcelStore()
     store.ensure_workbook()
+    disc: dict[str, Any] = {}
+    if discover:
+        note("agencies → leads_cli radar for overflow partners…")
+        disc = _run_agency_discover()
+
     if not LEADS_STORE.is_file():
-        return {"ok": True, "fetched": 0, "note": "no leads_store"}
+        return {"ok": True, "fetched": 0, "note": "no leads_store", "discover": disc}
     try:
         data = json.loads(LEADS_STORE.read_text(encoding="utf-8"))
         leads = list((data.get("leads") or {}).values())
@@ -71,7 +118,8 @@ def run_agency_discovery(store: ExcelStore | None = None, *, limit: int = 25) ->
         # Agencies: still drop fake-remote via soft path inside path_gate when enforce True —
         # for partnership we allow enforce_path=False but strip inferred emails already done.
         result = store.upsert_opportunities(
-            gated.kept[:limit], history_summary="agency partnership collector"
+            gated.kept[:limit],
+            history_summary="agency partnership: radar + leads_store",
         )
         store.record_source_run(
             "agencies",
@@ -81,6 +129,7 @@ def run_agency_discovery(store: ExcelStore | None = None, *, limit: int = 25) ->
         )
         return {
             "ok": True,
+            "discover": disc,
             "fetched": len(records),
             "kept": len(gated.kept),
             "dropped": len(gated.dropped),
@@ -89,4 +138,4 @@ def run_agency_discovery(store: ExcelStore | None = None, *, limit: int = 25) ->
         }
     except Exception as exc:  # noqa: BLE001
         store.record_source_run("agencies", success=False, error=str(exc))
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "discover": disc}

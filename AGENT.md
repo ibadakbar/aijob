@@ -44,9 +44,10 @@ The PC must stay **powered on**, **online**, and **not sleeping**. The agent doe
 | ATS / careers | `hunt-ats` / `--engine ats` | `board_scrape` (+ optional `harvest_boards`) |
 | Leads bridge | `--engine leads` | `leads_cli` + gated `leads_store` ingest |
 | Clients | `hunt-clients` | HN + RemoteOK + Remotive (+ leads store); contact-chain for published email/phone/WA. Upwork/Fiverr = stubs (login) |
-| Founders | `hunt-founders` | YC/founders + founder-titled contacts from store |
+| Founders | `hunt-founders` | Live YC hiring + founder LinkedIn (public) + store |
 | Recruiters | `hunt-recruiters` | Published recruiter/talent emails |
-| Agencies | `hunt-agencies` | `partnership.is_agency` overflow partners |
+| Agencies | `hunt-agencies` | Radar discover + `partnership.is_agency` overflow partners |
+| LinkedIn depth | `hunt-linkedin` | Path A remote + Path B sponsor hubs via `linkedin-search` CLI (also inside jobs engine) |
 | Contact chain | `enrich-contacts` / `--engine enrichment` | Public pages only: company → `/contact` `/about` `/team` → published email/phone/WhatsApp (never invent) |
 
 ## CLI
@@ -60,6 +61,7 @@ python agent\cli.py hunt-ats
 python agent\cli.py hunt-founders
 python agent\cli.py hunt-recruiters
 python agent\cli.py hunt-agencies
+python agent\cli.py hunt-linkedin --max-queries 8
 python agent\cli.py ingest-leads
 python agent\cli.py start
 python agent\cli.py stop | pause | resume | run-now

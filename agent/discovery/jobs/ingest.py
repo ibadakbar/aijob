@@ -2,6 +2,7 @@
 
 Approaches (rotated each cycle):
   1. freehire — fast API + rotating keyword packs
+  1b. LinkedIn depth — Path A remote + Path B sponsor hubs (rotated, low volume)
   2. visa_discover (ATS+Arbeitnow) — medium, Path A/B classified
   3. visa_discover --volume — JobSpy/RemoteOK/WWR (heavier, every Nth cycle)
   4. board_scrape — owned ATS deep crawl (optional light pass)
@@ -371,6 +372,9 @@ def run_job_discovery(
     visa_volume_timeout: int = 420,
     board_timeout: int = 300,
     force_volume: bool | None = None,
+    linkedin_depth: bool = True,
+    linkedin_max_queries: int = 6,
+    linkedin_timeout: int = 60,
 ) -> dict[str, Any]:
     """Intelligent multi-approach discovery with auto-improve when finds dry up."""
     store = store or ExcelStore()
@@ -429,7 +433,52 @@ def run_job_discovery(
         all_jobs=all_jobs,
     )
 
-    # --- Strategy 1b: optional AI listing assist (needs API key) ---
+    # --- Strategy 1b: LinkedIn depth (Path A remote + Path B hubs) ---
+    if linkedin_depth:
+        strategies_run.append("linkedin_depth")
+        try:
+            from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
+
+            li_res = run_linkedin_depth(
+                cycle=cycle,
+                dry_streak=dry_streak,
+                max_queries=linkedin_max_queries
+                + (2 if dry_streak >= 1 else 0)
+                + (2 if dry_streak >= 2 else 0),
+                path_a_n=3 if dry_streak == 0 else 4,
+                path_b_n=3 if dry_streak == 0 else 4,
+                timeout=linkedin_timeout,
+            )
+            li_jobs = list(li_res.get("jobs") or [])
+            for j in li_jobs:
+                j.setdefault("source", j.get("source") or "linkedin")
+                j["approach"] = j.get("approach") or "linkedin_depth"
+            all_jobs.extend(li_jobs)
+            strategy_results["linkedin_depth"] = {
+                "ok": bool(li_res.get("ok")),
+                "hits": len(li_jobs),
+                "queries": li_res.get("queries") or [],
+                "skipped": li_res.get("skipped"),
+                "per_query": li_res.get("per_query") or {},
+            }
+            store.record_search_query(
+                query_id="linkedin_depth",
+                engine="linkedin",
+                query_text=" | ".join(str(q) for q in (li_res.get("queries") or [])[:4])[:240],
+                hits=len(li_jobs),
+                new_hits=0,
+                notes=f"path A+B depth dry={dry_streak}",
+            )
+            note(f"LinkedIn depth → {len(li_jobs)} jobs")
+            log.info("linkedin_depth → %s jobs", len(li_jobs))
+        except Exception as exc:  # noqa: BLE001
+            note(f"LinkedIn depth failed: {str(exc)[:200]}")
+            log.warning("linkedin_depth failed: %s", exc)
+            strategy_results["linkedin_depth"] = {"ok": False, "error": str(exc)}
+    else:
+        strategy_results["linkedin_depth"] = {"ok": True, "skipped": True, "reason": "disabled"}
+
+    # --- Strategy 1c: optional AI listing assist (needs API key) ---
     # AI suggests queries + filters real search hits; never invents URLs.
     try:
         from agent.discovery.jobs.ai_listings import ai_enabled, run_ai_listing_assist
@@ -634,6 +683,40 @@ def run_job_discovery(
             except Exception as exc:  # noqa: BLE001
                 log.warning("visa_fast_escalate failed: %s", exc)
                 strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
+
+        # LinkedIn deeper slice on same-cycle 0-NEW escalation
+        if linkedin_depth:
+            strategies_run.append("linkedin_depth_escalate")
+            try:
+                from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
+
+                li_more = run_linkedin_depth(
+                    cycle=cycle + 17,
+                    dry_streak=max(dry_streak, 2),
+                    max_queries=min(10, linkedin_max_queries + 4),
+                    path_a_n=4,
+                    path_b_n=5,
+                    timeout=linkedin_timeout,
+                )
+                for j in li_more.get("jobs") or []:
+                    j.setdefault("source", j.get("source") or "linkedin")
+                    j["approach"] = "linkedin_escalate"
+                all_jobs.extend(li_more.get("jobs") or [])
+                strategy_results["linkedin_depth_escalate"] = {
+                    "ok": True,
+                    "hits": len(li_more.get("jobs") or []),
+                    "queries": li_more.get("queries") or [],
+                }
+                log.info(
+                    "linkedin_depth_escalate → %s jobs",
+                    len(li_more.get("jobs") or []),
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("linkedin_depth_escalate failed: %s", exc)
+                strategy_results["linkedin_depth_escalate"] = {
+                    "ok": False,
+                    "error": str(exc),
+                }
 
         jobs, gated, result = _gate_and_upsert(
             store,

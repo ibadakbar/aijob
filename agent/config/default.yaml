@@ -40,6 +40,9 @@ engines:
     intelligent: true         # multi-strategy + rotating keyword packs
     packs_per_cycle: 3        # freehire packs rotated each jobs cycle
     freehire_timeout: 90
+    linkedin_depth: true      # Path A remote + Path B sponsor hubs via linkedin-search CLI
+    linkedin_max_queries: 6   # rotating slice per cycle (widens when dry)
+    linkedin_timeout: 60
     ai_listings: true         # optional AI query+filter if OPENAI_API_KEY or ANTHROPIC_API_KEY
     visa_fast_timeout: 240    # ATS+Arbeitnow only
     visa_volume_timeout: 420  # JobSpy pack (capped; was hanging at 900s)
@@ -69,10 +72,12 @@ engines:
       Skip Upwork/Fiverr login walls — only public pages.
   founders:
     enabled: true
+    live_yc: true             # pull YC hiring + founder LinkedIn (public) each hunt
   recruiters:
     enabled: true
   agencies:
     enabled: true
+    discover: true            # radar for agency overflow / white-label partners
   enrichment:
     enabled: true
     limit: 20             # rows per enrichment cycle

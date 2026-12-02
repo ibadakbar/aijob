@@ -60,11 +60,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run-now", help="Ask running agent to run all engines now")
     sub.add_parser("backup", help="Backup workbook")
     sub.add_parser("ingest-leads", help="Sync leads_store.json → Excel (quality-gated)")
-    sub.add_parser("hunt-clients", help="Run worldwide client hunter once")
-    sub.add_parser("hunt-founders", help="Run founder collector once")
+    sub.add_parser("hunt-clients", help="Run worldwide client hunter once (HN+RemoteOK+Remotive)")
+    sub.add_parser("hunt-founders", help="Run founder collector once (live YC + store)")
     sub.add_parser("hunt-recruiters", help="Run recruiter collector once")
-    sub.add_parser("hunt-agencies", help="Run agency collector once")
+    sub.add_parser("hunt-agencies", help="Run agency collector once (radar + store)")
     sub.add_parser("hunt-ats", help="Run ATS/careers deep crawl once")
+    p_li = sub.add_parser(
+        "hunt-linkedin",
+        help="Run LinkedIn Path A/B depth search once (jobs → Excel)",
+    )
+    p_li.add_argument("--max-queries", type=int, default=8, help="Max LinkedIn queries this run")
+    p_li.add_argument("--dry-streak", type=int, default=1, help="Widen packs as if dry (0–3)")
     sub.add_parser(
         "expire-stale",
         help="Mark listings older than 3 months as expired (LinkedIn age + posted date)",
@@ -156,6 +162,42 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "hunt-ats":
         print(json.dumps(run_ats_deep_crawl(store), indent=2, default=str))
+        return 0
+    if args.cmd == "hunt-linkedin":
+        from agent.discovery.jobs.ingest import _gate_and_upsert
+        from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
+
+        store.ensure_workbook()
+        li = run_linkedin_depth(
+            cycle=1,
+            dry_streak=int(args.dry_streak),
+            max_queries=int(args.max_queries),
+            path_a_n=4,
+            path_b_n=4,
+        )
+        jobs = list(li.get("jobs") or [])
+        _jobs, gated, result = _gate_and_upsert(
+            store,
+            jobs,
+            history_summary="hunt-linkedin depth Path A+B",
+        )
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "linkedin": {
+                        "hits": li.get("hits"),
+                        "queries": li.get("queries"),
+                        "per_query": li.get("per_query"),
+                    },
+                    "kept": len(gated.kept),
+                    "dropped": len(gated.dropped),
+                    **result,
+                },
+                indent=2,
+                default=str,
+            )
+        )
         return 0
     if args.cmd == "expire-stale":
         print(json.dumps(store.expire_stale_opportunities(), indent=2))
