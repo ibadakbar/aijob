@@ -40,6 +40,7 @@ engines:
     intelligent: true         # multi-strategy + rotating keyword packs
     packs_per_cycle: 3        # freehire packs rotated each jobs cycle
     freehire_timeout: 90
+    ai_listings: true         # optional AI query+filter if OPENAI_API_KEY or ANTHROPIC_API_KEY
     visa_fast_timeout: 240    # ATS+Arbeitnow only
     visa_volume_timeout: 420  # JobSpy pack (capped; was hanging at 900s)
     board_timeout: 300

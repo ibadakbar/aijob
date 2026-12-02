@@ -637,12 +637,22 @@ elif page == "Search Configuration":
     st.code(cfg.read_text(encoding="utf-8") if cfg.exists() else "missing config", language="yaml")
 
 elif page == "Logs":
-    st.caption("Live scrape trail — what the agent is reading right now")
+    st.caption("Live scrape trail — scrapers + Gemini/AI steps (lines starting with AI ▶ / AI ✔)")
     activity = ROOT / "logs" / "agent_activity.log"
     log_path = ROOT / "logs" / "agent.log"
     if activity.exists():
-        st.subheader("Activity (scrape / read / save)")
-        st.code(activity.read_text(encoding="utf-8")[-12000:], language="text")
+        raw_act = activity.read_text(encoding="utf-8")
+        st.subheader("Activity (scrape / read / save / AI)")
+        st.code(raw_act[-12000:], language="text")
+        ai_lines = [ln for ln in raw_act.splitlines() if " AI " in ln or ln.endswith("ai_listings") or "Gemini" in ln or "AI ▶" in ln or "AI ✔" in ln or "AI ✖" in ln or "AI ·" in ln]
+        st.subheader("Gemini / AI only")
+        if ai_lines:
+            st.code("\n".join(ai_lines[-80:]), language="text")
+        else:
+            st.info(
+                "No Gemini lines yet. Press **Start** / **Run discovery now** with "
+                "`GEMINI_API_KEY` in `.env` — then refresh this page."
+            )
     else:
         st.write("No agent_activity.log yet — start the agent once.")
     if log_path.exists():

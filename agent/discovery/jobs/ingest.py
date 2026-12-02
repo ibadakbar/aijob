@@ -429,38 +429,107 @@ def run_job_discovery(
         all_jobs=all_jobs,
     )
 
-    # --- Strategy 2: visa_discover fast ---
-    strategies_run.append("visa_fast")
+    # --- Strategy 1b: optional AI listing assist (needs API key) ---
+    # AI suggests queries + filters real search hits; never invents URLs.
     try:
-        fast_jobs = _visa_discover(
-            limit=limit + (10 if dry_streak else 0),
-            since=effective_since,
-            volume=False,
-            timeout=visa_fast_timeout,
-            tag="fast",
-            sources="arbeitnow,landingjobs,remoteok",
-        )
-        for j in fast_jobs:
-            j.setdefault("source", j.get("source") or "visa_fast")
-            j["approach"] = "visa_ats"
-        all_jobs.extend(fast_jobs)
-        strategy_results["visa_fast"] = {"ok": True, "hits": len(fast_jobs)}
-        store.record_search_query(
-            query_id="visa_fast",
-            engine="visa_discover",
-            query_text=f"fast path-ab since={effective_since}",
-            hits=len(fast_jobs),
-            new_hits=0,
-            notes="fast Path A/B",
-        )
-        log.info("visa_fast → %s jobs", len(fast_jobs))
-    except Exception as exc:  # noqa: BLE001
-        log.warning("visa_fast failed: %s", exc)
-        strategy_results["visa_fast"] = {"ok": False, "error": str(exc)}
-        store.record_source_run("visa_fast", success=False, error=str(exc))
+        from agent.discovery.jobs.ai_listings import ai_enabled, run_ai_listing_assist
+        from agent.profile.loader import get_active_profile
 
-    # --- Strategy 3: volume ---
-    if do_volume:
+        if ai_enabled():
+            strategies_run.append("ai_listings")
+            try:
+                from agent.discovery.jobs.ai_listings import ai_provider_label
+
+                note(f"AI listings starting ({ai_provider_label()}) — watch Logs for Gemini steps")
+                ai_res = run_ai_listing_assist(
+                    get_active_profile(refresh=True),
+                    limit=max(limit, 20),
+                    max_queries=5,
+                )
+                ai_jobs = list(ai_res.get("hits") or [])
+                for j in ai_jobs:
+                    j.setdefault("source", "ai_listings")
+                    j["approach"] = "ai_listings"
+                all_jobs.extend(ai_jobs)
+                strategy_results["ai_listings"] = {
+                    "ok": bool(ai_res.get("ok")),
+                    "hits": len(ai_jobs),
+                    "queries": ai_res.get("queries") or [],
+                    "provider": ai_res.get("provider"),
+                }
+                note(
+                    f"AI listings → {len(ai_jobs)} hits via {ai_res.get('provider') or 'AI'} "
+                    f"(queries={len(ai_res.get('queries') or [])}, "
+                    f"raw_search={ai_res.get('raw_search_hits', 0)})"
+                )
+                log.info("ai_listings → %s jobs", len(ai_jobs))
+                store.record_search_query(
+                    query_id="ai_listings",
+                    engine="ai_assist",
+                    query_text=" | ".join(str(q) for q in (ai_res.get("queries") or [])[:3])[:240],
+                    hits=len(ai_jobs),
+                    new_hits=0,
+                    notes=f"provider={ai_res.get('provider')}; real URLs only",
+                )
+            except Exception as exc:  # noqa: BLE001
+                note(f"AI listings failed: {str(exc)[:200]}")
+                log.warning("ai_listings failed: %s", exc)
+                strategy_results["ai_listings"] = {"ok": False, "error": str(exc)}
+        else:
+            note("AI listings skipped — no GEMINI_API_KEY / OPENAI_API_KEY in .env")
+            strategy_results["ai_listings"] = {
+                "ok": True,
+                "skipped": True,
+                "reason": "no_api_key",
+            }
+    except Exception as exc:  # noqa: BLE001
+        log.debug("ai_listings unavailable: %s", exc)
+
+    # --- Strategy 2: visa_discover fast (software profiles only) ---
+    is_software = False
+    try:
+        from agent.profile.match import profile_is_software
+        from agent.profile.loader import get_active_profile as _gap
+
+        is_software = profile_is_software(_gap(refresh=True))
+    except Exception:  # noqa: BLE001
+        is_software = False
+
+    if is_software:
+        strategies_run.append("visa_fast")
+        try:
+            fast_jobs = _visa_discover(
+                limit=limit + (10 if dry_streak else 0),
+                since=effective_since,
+                volume=False,
+                timeout=visa_fast_timeout,
+                tag="fast",
+                sources="arbeitnow,landingjobs,remoteok",
+            )
+            for j in fast_jobs:
+                j.setdefault("source", j.get("source") or "visa_fast")
+                j["approach"] = "visa_ats"
+            all_jobs.extend(fast_jobs)
+            strategy_results["visa_fast"] = {"ok": True, "hits": len(fast_jobs)}
+            store.record_search_query(
+                query_id="visa_fast",
+                engine="visa_discover",
+                query_text=f"fast path-ab since={effective_since}",
+                hits=len(fast_jobs),
+                new_hits=0,
+                notes="fast Path A/B",
+            )
+            log.info("visa_fast → %s jobs", len(fast_jobs))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("visa_fast failed: %s", exc)
+            strategy_results["visa_fast"] = {"ok": False, "error": str(exc)}
+            store.record_source_run("visa_fast", success=False, error=str(exc))
+    else:
+        note("Non-software profile — skipping visa/RemoteOK software firehose")
+        strategy_results["visa_fast"] = {"ok": True, "skipped": True, "reason": "non_software"}
+
+    # --- Strategy 3: volume (software only) ---
+    if is_software and do_volume:
         strategies_run.append("visa_volume")
         try:
             # When dry, prefer lighter boards (avoid JobSpy 420s hang)
@@ -490,8 +559,8 @@ def run_job_discovery(
             strategy_results["visa_volume"] = {"ok": False, "error": str(exc)}
             store.record_source_run("visa_volume", success=False, error=str(exc))
 
-    # --- Strategy 4: board scrape if thin raw pool ---
-    if len(_dedupe_jobs(all_jobs)) < 8 or dry_streak >= 2:
+    # --- Strategy 4: board scrape if thin raw pool (software only) ---
+    if is_software and (len(_dedupe_jobs(all_jobs)) < 8 or dry_streak >= 2):
         strategies_run.append("board_light")
         try:
             board_jobs = _board_scrape(
@@ -544,26 +613,27 @@ def run_job_discovery(
                 strategy_results=strategy_results,
                 all_jobs=all_jobs,
             )
-        # Wider API sweep
-        strategies_run.append("visa_fast_escalate")
-        try:
-            more = _visa_discover(
-                limit=40,
-                since="14d",
-                volume=False,
-                timeout=visa_fast_timeout,
-                tag="fast_esc",
-                sources="arbeitnow,landingjobs,remoteok,weworkremotely",
-            )
-            for j in more:
-                j.setdefault("source", j.get("source") or "visa_fast_escalate")
-                j["approach"] = "visa_escalate"
-            all_jobs.extend(more)
-            strategy_results["visa_fast_escalate"] = {"ok": True, "hits": len(more)}
-            log.info("visa_fast_escalate → %s jobs", len(more))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("visa_fast_escalate failed: %s", exc)
-            strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
+        # Wider API sweep (software only)
+        if is_software:
+            strategies_run.append("visa_fast_escalate")
+            try:
+                more = _visa_discover(
+                    limit=40,
+                    since="14d",
+                    volume=False,
+                    timeout=visa_fast_timeout,
+                    tag="fast_esc",
+                    sources="arbeitnow,landingjobs,remoteok,weworkremotely",
+                )
+                for j in more:
+                    j.setdefault("source", j.get("source") or "visa_fast_escalate")
+                    j["approach"] = "visa_escalate"
+                all_jobs.extend(more)
+                strategy_results["visa_fast_escalate"] = {"ok": True, "hits": len(more)}
+                log.info("visa_fast_escalate → %s jobs", len(more))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("visa_fast_escalate failed: %s", exc)
+                strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
 
         jobs, gated, result = _gate_and_upsert(
             store,
