@@ -1,0 +1,4 @@
+# Streamlit Community Cloud — set this as the requirements file in app settings.
+# Entrypoint: agent/dashboard/app.py
+-r requirements-agent.txt
+-r job_scraper/requirements-volume.txt

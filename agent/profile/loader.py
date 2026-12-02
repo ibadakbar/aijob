@@ -64,13 +64,9 @@ def ensure_profile(slug: str | None = None) -> UserProfile:
     return seeded
 
 
-def get_active_profile(*, refresh: bool = False) -> UserProfile:
-    """Load profile for active workspace.
-
-    Re-reads from disk when ``user_profile.json`` changes so a long-running
-    agent process picks up My Agent Setup / CV uploads without restart.
-    """
-    slug = get_active_slug()
+def get_profile(slug: str | None = None, *, refresh: bool = False) -> UserProfile:
+    """Load profile for a workspace slug (defaults to disk active)."""
+    slug = slug or get_active_slug()
     path = profile_path(slug)
     try:
         mtime = path.stat().st_mtime if path.is_file() else 0.0
@@ -85,6 +81,15 @@ def get_active_profile(*, refresh: bool = False) -> UserProfile:
     prof = ensure_profile(slug)
     _CACHE_MTIME[slug] = mtime
     return prof
+
+
+def get_active_profile(*, refresh: bool = False) -> UserProfile:
+    """Load profile for active workspace.
+
+    Re-reads from disk when ``user_profile.json`` changes so a long-running
+    agent process picks up My Agent Setup / CV uploads without restart.
+    """
+    return get_profile(get_active_slug(), refresh=refresh)
 
 
 def save_profile(profile: UserProfile, *, slug: str | None = None) -> Path:
@@ -142,13 +147,18 @@ def switch_workspace(nickname: str) -> UserProfile:
     return ensure_profile()
 
 
-def store_for_active():
-    """ExcelStore bound to active workspace workbook."""
-    from agent.profile.workspace import lock_path, workbook_path
+def store_for_slug(slug: str | None = None):
+    """ExcelStore bound to a workspace workbook."""
+    from agent.profile.workspace import lock_path, slugify, workbook_path
     from agent.storage.excel_store import ExcelStore
 
-    slug = get_active_slug()
+    s = slugify(slug or get_active_slug())
     return ExcelStore(
-        path=workbook_path(slug),
-        lock_path=lock_path(slug),
+        path=workbook_path(s),
+        lock_path=lock_path(s),
     )
+
+
+def store_for_active():
+    """ExcelStore bound to active workspace workbook."""
+    return store_for_slug(get_active_slug())

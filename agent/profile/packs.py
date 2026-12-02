@@ -107,7 +107,19 @@ def _or_query(terms: list[str], *, limit: int = 5) -> str:
 
 
 def _freehire_looking(looking: str, titles: list[str], terms: list[str]) -> str:
-    """Sanitize Looking-for for freehire (no pipe salad, ≤5 OR alts)."""
+    """Sanitize Looking-for for freehire (no essay / pipe salad, ≤5 OR alts)."""
+    try:
+        from agent.profile.normalize import is_essay_looking_for, normalize_looking_for
+
+        if is_essay_looking_for(looking) or "|" in (looking or "") or len((looking or "").split()) > 12:
+            return normalize_looking_for(
+                looking,
+                titles=titles,
+                skills=terms,
+                limit=5,
+            )[:200]
+    except Exception:  # noqa: BLE001
+        pass
     raw = (looking or "").strip()
     if raw and "|" in raw:
         # Prefer first headline segment, else titles

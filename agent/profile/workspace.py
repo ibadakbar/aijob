@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
@@ -99,3 +100,47 @@ def list_workspaces() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+def list_workspace_slugs() -> list[str]:
+    """All workspace folder names under data/workspaces/."""
+    WORKSPACES.mkdir(parents=True, exist_ok=True)
+    return sorted(p.name for p in WORKSPACES.iterdir() if p.is_dir())
+
+
+def list_ready_slugs() -> list[str]:
+    """Workspaces with Looking-for or target titles (ready to hunt)."""
+    from agent.profile.match import profile_is_ready
+    from agent.profile.schema import UserProfile
+
+    ready: list[str] = []
+    for slug in list_workspace_slugs():
+        path = profile_path(slug)
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            prof = UserProfile.from_dict(data if isinstance(data, dict) else {})
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            continue
+        if profile_is_ready(prof):
+            ready.append(slug)
+    return ready
+
+
+@contextmanager
+def workspace_context(slug: str) -> Iterator[str]:
+    """Temporarily set the active workspace (agent multi-tenant rotation).
+
+    Restores the previous active slug on exit so a concurrent dashboard
+    session is not permanently stolen — the agent still rotates everyone.
+    """
+    previous = get_active_slug()
+    target = set_active_slug(slug)
+    try:
+        yield target
+    finally:
+        try:
+            set_active_slug(previous)
+        except Exception:  # noqa: BLE001
+            pass

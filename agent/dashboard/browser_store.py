@@ -72,6 +72,13 @@ def build_pack(*, slug: str | None = None) -> dict[str, Any]:
     from agent.profile.loader import export_profile_json
     from agent.profile.workspace import get_active_slug, workspace_dir
 
+    if not slug:
+        try:
+            from agent.dashboard.session_workspace import get_session_slug
+
+            slug = get_session_slug()
+        except Exception:  # noqa: BLE001
+            slug = get_active_slug()
     slug = slug or get_active_slug()
     docs: list[dict[str, Any]] = []
     total = 0
@@ -220,6 +227,13 @@ def hydrate_from_browser() -> None:
 
     summary = restore_pack(pack)
     st.session_state["_ujfa_ls_restored"] = summary
+    if summary.get("ok") and summary.get("slug"):
+        try:
+            from agent.dashboard.session_workspace import set_session_slug
+
+            set_session_slug(str(summary["slug"]), sync_disk_active=True)
+        except Exception:  # noqa: BLE001
+            pass
     # Drop widget caches so nickname / form show restored values
     for k in list(st.session_state.keys()):
         if str(k).startswith("setup_"):

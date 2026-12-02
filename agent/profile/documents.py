@@ -45,13 +45,20 @@ _PARSE_CATEGORIES = {"cv", "linkedin", "projects"}
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.#/-]{1,40}")
 _TITLE_HINTS = re.compile(
     r"(?i)\b("
-    r"(?:senior|junior|lead|staff|principal|head of|chief)?\s*"
+    r"(?:senior|junior|lead|staff|principal|head of|chief|assistant)?\s*"
     r"(?:software|frontend|backend|full[-\s]?stack|data|devops|cloud|mobile|"
     r"accountant|accounting|cpa|bookkeeper|auditor|nurse|nursing|rn|"
     r"teacher|designer|marketer|marketing|sales|product|project|hr|"
     r"recruiter|engineer|developer|analyst|consultant|manager|director|"
-    r"architect|technician|coordinator|specialist|officer)"
-    r"(?:\s+engineer|\s+developer|\s+manager|\s+analyst)?"
+    r"architect|technician|coordinator|specialist|officer|"
+    r"civil\s+engineer|structural\s+engineer|mechanical\s+engineer|"
+    r"electrical\s+engineer|site\s+engineer|quantity\s+surveyor|"
+    r"research\s+assistant|research\s+associate|policy\s+analyst|"
+    r"program\s+assistant|project\s+assistant|communications\s+assistant|"
+    r"international\s+relations|international\s+development|"
+    r"human\s+rights|social\s+impact|humanitarian|"
+    r"advocacy|editorial\s+assistant|community\s+development)"
+    r"(?:\s+engineer|\s+developer|\s+manager|\s+analyst|\s+officer|\s+assistant)?"
     r")\b"
 )
 
@@ -341,13 +348,16 @@ def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
 
     titles = [t for t in titles if len(t.split()) >= 2]
 
-    looking = ""
-    if identity.get("headline"):
-        looking = identity["headline"]
-    elif titles:
-        looking = " OR ".join(titles[:3])
-    elif skills:
-        looking = " ".join(skills[:5])
+    from agent.profile.normalize import normalize_looking_for
+
+    looking = normalize_looking_for(
+        identity.get("headline") or "",
+        titles=titles,
+        skills=skills,
+        headline=identity.get("headline") or "",
+    )
+    if not looking and skills:
+        looking = " OR ".join(skills[:5])
 
     return {
         **identity,
@@ -363,20 +373,46 @@ def apply_suggestions_to_profile(
     *,
     overwrite_empty_only: bool = True,
 ) -> Any:
-    """Merge extraction into active profile and save."""
+    """Merge extraction into active profile and save.
+
+    If the CV name clearly differs from the saved profile name (e.g. leftover
+    Resume_Template / previous user on ``default``), hunt fields are replaced
+    so a new upload is not stuck behind an old CFO/tech Looking-for.
+    """
     from agent.profile.loader import get_active_profile, save_profile
 
     prof = get_active_profile(refresh=True)
+    sug_name = str(suggestions.get("name") or "").strip()
+    cur_name = str(prof.name or "").strip()
+    new_person = bool(
+        sug_name
+        and cur_name
+        and sug_name.casefold() != cur_name.casefold()
+        and sug_name.casefold() not in cur_name.casefold()
+        and cur_name.casefold() not in sug_name.casefold()
+    )
+    # Template / placeholder names — always treat next real CV as replace
+    if cur_name.casefold() in {
+        "jackson turner",
+        "john doe",
+        "jane doe",
+        "your name",
+        "full name",
+    }:
+        new_person = bool(sug_name)
+
+    replace_hunt = new_person or not overwrite_empty_only
 
     def _set(attr: str, value: str) -> None:
         if not value:
             return
         cur = getattr(prof, attr, "") or ""
-        if overwrite_empty_only and cur.strip():
+        if overwrite_empty_only and cur.strip() and not replace_hunt:
             return
-        setattr(prof, attr, value)
+        if replace_hunt or not cur.strip():
+            setattr(prof, attr, value)
 
-    _set("name", str(suggestions.get("name") or ""))
+    _set("name", sug_name)
     _set("email", str(suggestions.get("email") or ""))
     _set("phone", str(suggestions.get("phone") or ""))
     _set("linkedin", str(suggestions.get("linkedin") or ""))
@@ -387,9 +423,21 @@ def apply_suggestions_to_profile(
     _set("industry", str(suggestions.get("industry") or ""))
     _set("looking_for", str(suggestions.get("looking_for") or ""))
 
-    for title in suggestions.get("titles") or []:
-        if title not in prof.target_titles:
-            prof.target_titles.append(title)
+    titles_in = [t for t in (suggestions.get("titles") or []) if str(t).strip()]
+    if replace_hunt and titles_in:
+        prof.target_titles = list(titles_in)[:21]
+    else:
+        for title in titles_in:
+            if title not in prof.target_titles:
+                prof.target_titles.append(title)
+
+    # Always rewrite essay / headline Looking-for into a hunt query
+    try:
+        from agent.profile.normalize import prepare_profile_for_hunt
+
+        prepare_profile_for_hunt(prof)
+    except Exception:  # noqa: BLE001
+        pass
     # Cap noisy CV token dumps — keep hunt queries tight
     _junk = {
         "name", "what", "both", "build", "building", "across", "address", "birth",
@@ -397,22 +445,45 @@ def apply_suggestions_to_profile(
         "product", "products", "apps", "applications", "systems", "design",
         "performance", "architecture", "scalable", "scale", "startups", "agencies",
     }
+    skills_in: list[str] = []
     for skill in suggestions.get("skills") or []:
         s = str(skill).strip()
         if not s or s.casefold() in _junk or len(s) < 2:
             continue
-        if s not in prof.skills:
-            prof.skills.append(s)
-        if len(prof.skills) >= 24:
+        skills_in.append(s)
+        if len(skills_in) >= 24:
             break
+    if replace_hunt and skills_in:
+        prof.skills = skills_in
+    else:
+        for s in skills_in:
+            if s not in prof.skills:
+                prof.skills.append(s)
+            if len(prof.skills) >= 24:
+                break
+
+    kws_in: list[str] = []
     for kw in suggestions.get("keywords") or []:
         s = str(kw).strip()
         if not s or s.casefold() in _junk:
             continue
-        if s not in prof.keywords:
-            prof.keywords.append(s)
-        if len(prof.keywords) >= 20:
+        kws_in.append(s)
+        if len(kws_in) >= 20:
             break
+    if replace_hunt and kws_in:
+        prof.keywords = kws_in
+    else:
+        for s in kws_in:
+            if s not in prof.keywords:
+                prof.keywords.append(s)
+            if len(prof.keywords) >= 20:
+                break
+
+    # New CV on shared default → do not keep prior user's visa-strict finance mode
+    if replace_hunt:
+        prof.require_visa_sponsorship = False
+        if not prof.mobility:
+            prof.mobility = "flexible"
 
     save_profile(prof)
     return prof

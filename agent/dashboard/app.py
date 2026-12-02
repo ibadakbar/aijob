@@ -44,10 +44,14 @@ from agent.scheduler.runner import (  # noqa: E402
     set_control,
     start_agent_process,
 )
-from agent.profile.loader import get_active_profile, store_for_active  # noqa: E402
-from agent.profile.workspace import get_active_slug  # noqa: E402
+from agent.profile.loader import get_profile  # noqa: E402
 from agent.storage.excel_store import ExcelStore  # noqa: E402
 from agent.dashboard import setup_ui  # noqa: E402
+from agent.dashboard.session_workspace import (  # noqa: E402
+    get_session_slug,
+    session_store,
+    set_session_slug,
+)
 
 st.set_page_config(page_title="Universal Job Finder", layout="wide", page_icon="🛰️")
 
@@ -250,17 +254,57 @@ def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
     return data
 
 
+# Session workspace is the UI source of truth (multi-user safe)
+_session_slug = get_session_slug()
 try:
-    store = store_for_active()
+    store = session_store()
 except Exception:  # noqa: BLE001
     store = ExcelStore()
 store.ensure_workbook()
 
 st.title("Universal Job Finder")
+try:
+    _prof_banner = get_profile(_session_slug, refresh=True)
+    _looking_banner = (_prof_banner.looking_for or "")[:80] or "(no Looking-for yet)"
+    _name_banner = (_prof_banner.name or "").strip() or "(no name)"
+except Exception:  # noqa: BLE001
+    _looking_banner = "—"
+    _name_banner = "—"
+
 st.caption(
-    f"Open site · no login · workspace `{get_active_slug()}` · "
+    f"Open site · no login · your workspace `{_session_slug}` · {_name_banner} · "
     "any profession · Looking-for / titles drive the hunt · Excel-only"
 )
+
+from agent.dashboard.discover import is_streamlit_cloud, run_inline_discovery
+
+_agent_live = live_status()
+_cloud = is_streamlit_cloud()
+if _cloud:
+    st.info(
+        "**Streamlit Cloud:** click **Start hunting** on My Agent Setup "
+        "(or **Find jobs now** here). Search runs inside this page — "
+        "Community Cloud cannot keep a 24/7 background agent."
+    )
+elif not _agent_live.get("alive"):
+    st.warning(
+        "Background agent stopped (optional on VPS). "
+        "**Start hunting** / **Find jobs now** still work inline."
+    )
+else:
+    st.success(
+        f"Background agent running (pid {_agent_live.get('pid')}) · your workspace "
+        f"`{_session_slug}` · Looking-for: {_looking_banner}"
+    )
+
+if st.button("Find jobs now", type="primary", key="banner_find_jobs"):
+    with st.spinner("Searching boards for your Looking-for… 30–90s"):
+        disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
+    st.success(
+        f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)} · "
+        f"workspace `{disc.get('slug')}`. Open Overview."
+    )
+    st.rerun()
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
 
@@ -300,39 +344,49 @@ def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
 
 # Sidebar controls — Start launches a detached worker that survives Streamlit reruns
 # (search / filters / page changes do NOT stop the agent).
-c1, c2, c3, c4 = st.sidebar.columns(4)
-if c1.button("Start", help="Launch background agent; keeps running until you press Stop"):
-    result = start_agent_process()
-    if result.get("already_running"):
-        st.sidebar.success(f"Agent already running (pid {result.get('pid')})")
-    else:
-        st.sidebar.success(f"Agent started (pid {result.get('pid')}) — keeps running until Stop")
-if c2.button("Pause"):
-    if is_agent_alive():
-        set_control("pause")
-        st.sidebar.warning("Agent paused (still alive — Resume to continue)")
-    else:
-        st.sidebar.error("Agent not running — press Start first")
-if c3.button("Resume"):
-    if is_agent_alive():
-        set_control("run")
-        st.sidebar.success("Agent resumed")
-    else:
-        result = start_agent_process()
-        st.sidebar.success(f"Agent was stopped — restarted (pid {result.get('pid')})")
-if c4.button("Stop", help="Manually stop the background agent"):
-    result = request_stop_agent(force=True)
-    st.sidebar.info("Agent stopped" if result.get("stopped") else f"Stop signaled: {result}")
+st.sidebar.caption(f"Your workspace: `{get_session_slug()}`")
+_side_st = live_status()
+if _cloud:
+    st.sidebar.info("Host: Streamlit Cloud")
+elif _side_st.get("alive"):
+    st.sidebar.success(f"Background agent: ON (pid {_side_st.get('pid')})")
+else:
+    st.sidebar.caption("Background agent: off (inline hunt OK)")
 
-if st.sidebar.button("Run discovery now"):
-    if not is_agent_alive():
-        start_agent_process()
-        time.sleep(1.5)
-    set_control("run_now")
-    st.sidebar.success("Discovery pass signaled (agent keeps running)")
+if st.sidebar.button("Find jobs now", type="primary"):
+    with st.spinner("Inline hunt running…"):
+        disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
+    st.sidebar.success(
+        f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)}"
+    )
+    st.rerun()
+
+# Background loop controls — VPS/local only (hidden on Streamlit Cloud)
+if not _cloud:
+    c1, c2, c3, c4 = st.sidebar.columns(4)
+    if c1.button("BG Start", help="Local/VPS 24/7 background loop"):
+        result = start_agent_process()
+        set_control("run_now")
+        st.sidebar.success(f"BG agent pid {result.get('pid')}")
+    if c2.button("Pause"):
+        if is_agent_alive():
+            set_control("pause")
+            st.sidebar.warning("Paused")
+        else:
+            st.sidebar.error("No BG agent")
+    if c3.button("Resume"):
+        if is_agent_alive():
+            set_control("run")
+            st.sidebar.success("Resumed")
+        else:
+            result = start_agent_process()
+            st.sidebar.success(f"Restarted {result.get('pid')}")
+    if c4.button("BG Stop"):
+        result = request_stop_agent(force=True)
+        st.sidebar.info("Stopped" if result.get("stopped") else str(result))
 
 if st.sidebar.button("Backup workbook"):
-    path = store.backup("dashboard")
+    path = session_store().backup("dashboard")
     st.sidebar.success(f"Backup: {path.name}")
 
 if st.sidebar.button("Open data folder"):
@@ -373,8 +427,9 @@ if st.session_state.get("confirm_clean"):
             pass
         # Drop UI caches so forms show empty defaults
         for k in list(st.session_state.keys()):
-            if str(k).startswith(("setup_", "_ujfa_", "confirm_clean", "apply_")):
+            if str(k).startswith(("setup_", "_ujfa_", "confirm_clean", "apply_", "workspace_slug")):
                 del st.session_state[k]
+        set_session_slug("default", sync_disk_active=True)
         st.session_state["clean_done_msg"] = (
             "Cleaned. Empty workspace `default` · workbook ready · "
             "profile empty. Upload a CV on My Agent Setup."
@@ -389,6 +444,9 @@ if st.session_state.get("clean_done_msg"):
     st.sidebar.success(st.session_state.pop("clean_done_msg"))
     st.session_state.pop("clean_done_detail", None)
 
+# Always rebind Excel to this browser session's nickname (after Setup switches)
+store = session_store()
+store.ensure_workbook()
 stats = store.get_statistics()
 state = load_state()
 control = load_control()
@@ -399,9 +457,9 @@ if page == "My Agent Setup":
 elif page == "Overview":
     st.subheader("Live metrics (from Excel)")
     try:
-        _ap = get_active_profile()
+        _ap = get_profile(get_session_slug(), refresh=True)
         st.caption(
-            f"Active profile: {_ap.name or '(unnamed)'} · looking for: "
+            f"Workspace `{get_session_slug()}` · {_ap.name or '(unnamed)'} · looking for: "
             f"{(_ap.looking_for or '—')[:80]}"
         )
     except Exception:  # noqa: BLE001
@@ -417,25 +475,21 @@ elif page == "Overview":
     cols2[1].metric("Founders", stats.get("founders", 0))
     cols2[2].metric("Recruiters", stats.get("recruiters", 0))
     cols2[3].metric("Emails / phones", f"{stats.get('public_emails', 0)} / {stats.get('public_phones', 0)}")
-    cols2[4].metric("Agent", agent_live.get("status", "unknown"))
+    cols2[4].metric("Hunt", "Cloud inline" if _cloud else agent_live.get("status", "unknown"))
     st.write("Last discovery:", stats.get("last_discovery") or "—")
     st.write("Last Excel update:", stats.get("last_excel_update") or "—")
-    st.write(
-        "Agent process:",
-        f"pid {agent_live.get('pid')}" if agent_live.get("alive") else "not running",
-        "· Control:",
-        control,
-    )
-    if agent_live.get("alive"):
-        st.success(
-            "Agent is running in the background. Searching / filtering the table "
-            "only refreshes this page — it will **not** stop the agent. Press **Stop** to end it."
-        )
-    else:
+    st.write("Workbook:", str(store.path))
+    if stats.get("total_opportunities", 0) == 0:
         st.warning(
-            "Agent is stopped. Press **Start** in the sidebar — it stays up until you press **Stop** "
-            "(PC must stay on / awake for continuous discovery)."
+            "No listings yet for this workspace. Go to **My Agent Setup → Start hunting** "
+            "(or sidebar **Find jobs now**)."
         )
+    elif _cloud:
+        st.info("On Streamlit Cloud, press **Find jobs now** / **Start hunting** anytime to refresh listings.")
+    elif agent_live.get("alive"):
+        st.success("Background agent is also running (VPS/local continuous hunt).")
+    else:
+        st.caption("Tip: on a VPS, start the background agent for continuous hunting.")
 
     st.subheader("Excel opportunities (live)")
     ov_rows = _visible_rows(store.load_all_opportunities())
@@ -729,7 +783,7 @@ elif page == "Logs":
 
 elif page == "Settings":
     st.write("Workbook:", store.path)
-    st.write("Workspace:", get_active_slug())
+    st.write("Workspace:", get_session_slug())
     st.write("Backups:", ROOT / "backups")
     st.write("Open-site guide:", ROOT / "README_OPEN.md")
     st.write("Profile template JSON:", ROOT / "data" / "profile_template.json")

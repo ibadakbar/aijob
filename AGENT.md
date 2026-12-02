@@ -13,8 +13,8 @@ python -m venv .venv
 run_all.bat
 ```
 
-1. Dashboard → **My Agent Setup** → upload documents → Save  
-2. Sidebar **Start** / **Run discovery now**  
+1. Dashboard → **My Agent Setup** → nickname → upload CV → **Start hunting**  
+2. Inline hunt fills that nickname’s workbook (Cloud-safe); VPS background agent can also rotate ready workspaces  
 3. Results in `data/workspaces/<nickname>/opportunities.xlsx`
 
 Clean slate: `python tools/reset_agent_clean.py`

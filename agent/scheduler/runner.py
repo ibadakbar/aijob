@@ -346,6 +346,95 @@ class AgentRunner:
         profile = get_active_profile(refresh=True)
         return profile, plan_engines(profile)
 
+    def _ready_hunt_slugs(self) -> list[str]:
+        """Every workspace with Looking-for/titles — multi-user hosting."""
+        try:
+            from agent.profile.workspace import get_active_slug, list_ready_slugs
+
+            ready = list_ready_slugs()
+            active = get_active_slug()
+            # Prefer active first, then the rest (stable order)
+            ordered = ([active] if active in ready else []) + [
+                s for s in ready if s != active
+            ]
+            return ordered or ([active] if active else ["default"])
+        except Exception:  # noqa: BLE001
+            return ["default"]
+
+    def _run_jobs_for_slug(self, slug: str, jobs_cfg: dict[str, Any]) -> dict[str, Any]:
+        """Hunt one workspace using its own profile + Excel workbook."""
+        from agent.profile.loader import get_active_profile, store_for_active
+        from agent.profile.match import plan_engines, profile_is_ready, record_matches_profile
+        from agent.profile.normalize import prepare_profile_for_hunt
+        from agent.profile.workspace import workspace_context
+
+        with workspace_context(slug):
+            store = store_for_active()
+            store.ensure_workbook()
+            profile = get_active_profile(refresh=True)
+            try:
+                prepare_profile_for_hunt(profile)
+                from agent.profile.loader import save_profile
+
+                save_profile(profile)
+            except Exception:  # noqa: BLE001
+                pass
+            plan = plan_engines(profile)
+            out: dict[str, Any] = {
+                "slug": slug,
+                "looking_for": (profile.looking_for or "")[:80],
+                "engine_plan": plan,
+            }
+            try:
+                out["expire_stale"] = store.expire_stale_opportunities(backup=False)
+            except Exception as exc:  # noqa: BLE001
+                out["expire_stale"] = {"ok": False, "error": str(exc)}
+
+            if profile_is_ready(profile):
+                try:
+                    rows = store.load_all_opportunities()
+                    keep = [r for r in rows if record_matches_profile(r, profile)]
+                    if len(keep) < len(rows):
+                        store.clear_all_opportunity_rows()
+                        if keep:
+                            store.upsert_opportunities(
+                                keep, history_summary="auto-purge profile_mismatch"
+                            )
+                        out["profile_purge"] = {
+                            "removed": len(rows) - len(keep),
+                            "kept": len(keep),
+                        }
+                except Exception as exc:  # noqa: BLE001
+                    out["profile_purge_error"] = str(exc)
+
+            if not plan.get("jobs"):
+                out["jobs"] = {"ok": True, "skipped": True, "reason": "profile_not_ready"}
+                return out
+
+            self.log.info(
+                "jobs workspace=%s software=%s looking_for=%r",
+                slug,
+                plan.get("software"),
+                (profile.looking_for or "")[:60],
+            )
+            out["jobs"] = run_job_discovery(
+                store,
+                limit=int(jobs_cfg.get("limit", 30)),
+                since=str(jobs_cfg.get("since", "3d")),
+                volume=bool(jobs_cfg.get("volume", True)) if plan.get("jobs_volume") else False,
+                packs_per_cycle=int(jobs_cfg.get("packs_per_cycle", 3)),
+                freehire_timeout=int(jobs_cfg.get("freehire_timeout", 90)),
+                jobspy_timeout=int(jobs_cfg.get("jobspy_timeout", 240)),
+                google_dork=bool(jobs_cfg.get("google_dork", True)),
+                google_dork_timeout=int(jobs_cfg.get("google_dork_timeout", 120)),
+                visa_fast_timeout=int(jobs_cfg.get("visa_fast_timeout", 240)),
+                visa_volume_timeout=int(jobs_cfg.get("visa_volume_timeout", 420)),
+                board_timeout=int(jobs_cfg.get("board_timeout", 300)),
+            )
+            # Keep runner.store pointing at last hunted workbook for status helpers
+            self.store = store
+            return out
+
     def run_once(self, engine: str = "all") -> dict[str, Any]:
         # Re-bind workbook + profile workspace each cycle (Setup may have changed)
         profile = None
@@ -369,60 +458,33 @@ class AgentRunner:
             pass
         self.store.ensure_workbook()
         results: dict[str, Any] = {"engine_plan": plan}
-        # Always enforce 3-month ceiling on existing Excel rows
-        try:
-            results["expire_stale"] = self.store.expire_stale_opportunities(backup=False)
-        except Exception as exc:  # noqa: BLE001
-            self.log.warning("expire_stale failed: %s", exc)
-            results["expire_stale"] = {"ok": False, "error": str(exc)}
-        # Drop rows that no longer match Looking-for (e.g. SE noise after finance CV)
-        try:
-            from agent.profile.match import record_matches_profile, profile_is_ready
-
-            if profile is not None and profile_is_ready(profile):
-                rows = self.store.load_all_opportunities()
-                keep = [r for r in rows if record_matches_profile(r, profile)]
-                if len(keep) < len(rows):
-                    self.store.clear_all_opportunity_rows()
-                    if keep:
-                        self.store.upsert_opportunities(
-                            keep, history_summary="auto-purge profile_mismatch"
-                        )
-                    results["profile_purge"] = {
-                        "removed": len(rows) - len(keep),
-                        "kept": len(keep),
-                    }
-                    self.log.info(
-                        "Purged %s profile-mismatch rows (kept %s)",
-                        len(rows) - len(keep),
-                        len(keep),
-                    )
-        except Exception as exc:  # noqa: BLE001
-            self.log.warning("profile purge failed: %s", exc)
 
         jobs_cfg = self._engines.get("jobs") or {}
-        if engine in ("all", "jobs") and self._engine_on("jobs", True) and plan.get("jobs"):
-            self.log.info(
-                "Running job discovery (software=%s volume=%s)",
-                plan.get("software"),
-                plan.get("jobs_volume"),
-            )
-            results["jobs"] = run_job_discovery(
-                self.store,
-                limit=int(jobs_cfg.get("limit", 30)),
-                since=str(jobs_cfg.get("since", "3d")),
-                volume=bool(jobs_cfg.get("volume", True)) if plan.get("jobs_volume") else False,
-                packs_per_cycle=int(jobs_cfg.get("packs_per_cycle", 3)),
-                freehire_timeout=int(jobs_cfg.get("freehire_timeout", 90)),
-                jobspy_timeout=int(jobs_cfg.get("jobspy_timeout", 240)),
-                google_dork=bool(jobs_cfg.get("google_dork", True)),
-                google_dork_timeout=int(jobs_cfg.get("google_dork_timeout", 120)),
-                visa_fast_timeout=int(jobs_cfg.get("visa_fast_timeout", 240)),
-                visa_volume_timeout=int(jobs_cfg.get("visa_volume_timeout", 420)),
-                board_timeout=int(jobs_cfg.get("board_timeout", 300)),
-            )
+        if engine in ("all", "jobs") and self._engine_on("jobs", True):
+            # Multi-user: hunt EVERY ready workspace (each user's CV/profile)
+            per_ws: list[dict[str, Any]] = []
+            for slug in self._ready_hunt_slugs():
+                try:
+                    per_ws.append(self._run_jobs_for_slug(slug, jobs_cfg))
+                except Exception as exc:  # noqa: BLE001
+                    self.log.exception("jobs failed for workspace %s: %s", slug, exc)
+                    per_ws.append({"slug": slug, "ok": False, "error": str(exc)})
+            results["workspaces"] = [x.get("slug") for x in per_ws]
+            results["jobs_by_workspace"] = per_ws
+            # Compatibility: top-level jobs = first / active workspace result
+            results["jobs"] = (per_ws[0].get("jobs") if per_ws else None) or {
+                "ok": True,
+                "skipped": True,
+                "reason": "no_ready_workspace",
+            }
+            if per_ws:
+                results["engine_plan"] = per_ws[0].get("engine_plan") or plan
+                if per_ws[0].get("expire_stale") is not None:
+                    results["expire_stale"] = per_ws[0].get("expire_stale")
+                if per_ws[0].get("profile_purge") is not None:
+                    results["profile_purge"] = per_ws[0].get("profile_purge")
         elif engine in ("all", "jobs"):
-            results["jobs"] = {"ok": True, "skipped": True, "reason": "profile_not_ready"}
+            results["jobs"] = {"ok": True, "skipped": True, "reason": "jobs_engine_disabled"}
 
         if (
             plan.get("ats")
@@ -576,20 +638,21 @@ class AgentRunner:
             jcfg = self._engines.get("jobs") or {}
 
             def _jobs_worker():
-                return run_job_discovery(
-                    self.store,
-                    limit=int(jcfg.get("limit", 30)),
-                    since=str(jcfg.get("since", "3d")),
-                    volume=bool(jcfg.get("volume", True)) if plan.get("jobs_volume") else False,
-                    packs_per_cycle=int(jcfg.get("packs_per_cycle", 3)),
-                    freehire_timeout=int(jcfg.get("freehire_timeout", 90)),
-                    jobspy_timeout=int(jcfg.get("jobspy_timeout", 240)),
-                    google_dork=bool(jcfg.get("google_dork", True)),
-                    google_dork_timeout=int(jcfg.get("google_dork_timeout", 120)),
-                    visa_fast_timeout=int(jcfg.get("visa_fast_timeout", 240)),
-                    visa_volume_timeout=int(jcfg.get("visa_volume_timeout", 420)),
-                    board_timeout=int(jcfg.get("board_timeout", 300)),
-                )
+                # Host every ready nickname workspace (each uploaded CV/profile)
+                per_ws = []
+                for slug in self._ready_hunt_slugs():
+                    try:
+                        per_ws.append(self._run_jobs_for_slug(slug, jcfg))
+                    except Exception as exc:  # noqa: BLE001
+                        self.log.exception("loop jobs failed for %s: %s", slug, exc)
+                        per_ws.append({"slug": slug, "ok": False, "error": str(exc)})
+                return {
+                    "ok": True,
+                    "workspaces": [x.get("slug") for x in per_ws],
+                    "jobs_by_workspace": per_ws,
+                    "added": sum(int((x.get("jobs") or {}).get("added") or 0) for x in per_ws),
+                    "kept": sum(int((x.get("jobs") or {}).get("kept") or 0) for x in per_ws),
+                }
 
             ecfg = self._engines.get("enrichment") or {}
 
@@ -599,9 +662,10 @@ class AgentRunner:
                     limit=int(ecfg.get("limit", 20)),
                 )
 
-            # Same gates as run_once — finance/nurse profiles skip SE firehoses
+            # Jobs: any ready workspace (multi-user). Other engines stay profile-gated.
+            any_ready = bool(self._ready_hunt_slugs())
             workers: list[tuple[str, int, str, Any, bool]] = [
-                ("jobs", self.intervals["jobs"], "jobs", _jobs_worker, bool(plan.get("jobs"))),
+                ("jobs", self.intervals["jobs"], "jobs", _jobs_worker, any_ready),
                 ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store), bool(plan.get("ats"))),
                 ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store), bool(plan.get("leads_ingest"))),
                 ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(self.store, discover=False), bool(plan.get("clients"))),

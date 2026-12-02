@@ -9,28 +9,57 @@ import streamlit as st
 from agent.profile.documents import (
     ALLOWED_EXT,
     DOC_CATEGORIES,
+    apply_suggestions_to_profile,
     list_category_files,
     process_upload,
     remove_document,
     save_upload,
 )
+from agent.dashboard.session_workspace import (
+    get_session_slug,
+    session_store,
+    set_session_slug,
+)
 from agent.profile.loader import (
     export_profile_json,
-    get_active_profile,
+    get_profile,
     import_profile_json,
     save_profile,
-    store_for_active,
-    switch_workspace,
 )
+from agent.profile.normalize import is_essay_looking_for, prepare_profile_for_hunt
 from agent.profile.schema import (
     MOBILITY_FLEXIBLE,
     MOBILITY_LOCAL_ONLY,
     MOBILITY_REMOTE_INTERNATIONAL,
     UserProfile,
 )
-from agent.profile.workspace import get_active_slug, list_workspaces
+from agent.profile.workspace import list_workspaces, slugify
 
 _FILL_FROM_DOC = frozenset({"cv", "linkedin", "projects"})
+
+
+def _maybe_auto_nickname_from_name(name: str) -> str | None:
+    """If still on default, switch session (+ disk) to a nickname from CV name."""
+    active = get_session_slug()
+    if active not in ("default", ""):
+        return None
+    nick = slugify(name)
+    if not nick or nick == "default":
+        return None
+    set_session_slug(nick, sync_disk_active=True)
+    return nick
+
+
+def _save_and_start_agent(p: UserProfile) -> dict:
+    """Normalize, save, and hunt *inside this Streamlit request* (works on Cloud)."""
+    from agent.dashboard.discover import save_profile_and_hunt
+
+    slug = get_session_slug()
+    with st.spinner(
+        "Hunting jobs for your profile now (Freehire / JobSpy / dorks) — "
+        "wait 30–90s on Streamlit Cloud…"
+    ):
+        return save_profile_and_hunt(p, slug=slug)
 
 
 def _format_fill_summary(suggestions: dict) -> str:
@@ -65,14 +94,23 @@ def render_my_agent_setup() -> None:
 
     # Restore nickname + profile + docs from this browser's localStorage on refresh
     hydrate_from_browser()
+    # Align session slug after possible localStorage restore
+    restored = st.session_state.get("_ujfa_ls_restored")
+    if restored and restored.get("ok") and restored.get("slug"):
+        set_session_slug(str(restored["slug"]), sync_disk_active=True)
+
+    from agent.dashboard.discover import is_streamlit_cloud
 
     st.subheader("My Agent Setup")
     st.success(
-        "**Update only this page** — upload your CV to autofill → review the form → "
-        "**Save everything for agent** → sidebar **Start** / **Run discovery now**. "
-        "The agent searches from the form fields (not the PDF itself)."
+        "**Any profession, any user:** nickname → upload CV → fill titles/keywords → "
+        "**Start hunting**. Listings are scraped for *your* profile only — no code changes."
     )
-    restored = st.session_state.get("_ujfa_ls_restored")
+    if is_streamlit_cloud():
+        st.warning(
+            "Streamlit Cloud: **Start hunting** runs search inside this page (30–90s). "
+            "Background agent Start does not stay alive on Community Cloud."
+        )
     if restored and restored.get("ok") and not st.session_state.get("_ujfa_ls_restored_shown"):
         st.session_state["_ujfa_ls_restored_shown"] = True
         st.info(
@@ -80,32 +118,53 @@ def render_my_agent_setup() -> None:
             f"· {restored.get('docs', 0)} document(s). Safe to refresh anytime."
         )
     st.caption(
-        "Workspace + profile + uploaded documents are saved in **browser localStorage** "
-        "and on the server — refresh will not wipe your setup."
+        "Your nickname workspace is session-scoped (safe for many users). "
+        "Profile + docs also mirror to browser localStorage."
     )
 
-    p = get_active_profile(refresh=True)
+    p = get_profile(get_session_slug(), refresh=True)
 
     # ----- 1. Workspace -----
     st.markdown("### 1 · Workspace (nickname)")
-    st.caption("No login. Nickname keeps your files separate from other people on this site.")
-    active = get_active_slug()
+    st.caption(
+        "No login. Nickname keeps your Excel/listings separate from other visitors. "
+        "Overview always shows **this** nickname’s rows."
+    )
+    active = get_session_slug()
     c1, c2 = st.columns([3, 1])
     nick = c1.text_input(
         "Nickname",
         value=active,
         key="setup_ws_nick",
-        placeholder="e.g. ibad  or  sara_nurse  (keeps your files separate)",
+        placeholder="e.g. ifra  or  sara_nurse  (keeps your files separate)",
     )
     if c2.button("Switch", key="setup_ws_switch"):
-        switch_workspace(nick)
+        set_session_slug(nick, sync_disk_active=True)
         persist_to_browser(reason="switch")
         st.session_state.pop("_ujfa_ls_restored_shown", None)
         st.rerun()
     st.caption(
-        f"Active: `{get_active_slug()}` · Excel + docs under "
-        f"`data/workspaces/{get_active_slug()}/` · also mirrored to localStorage"
+        f"Your workspace: `{get_session_slug()}` · Excel + docs under "
+        f"`data/workspaces/{get_session_slug()}/`"
     )
+    try:
+        from agent.profile.workspace import list_ready_slugs, workbook_path
+        from agent.storage.excel_store import ExcelStore
+
+        ready = list_ready_slugs()
+        if ready:
+            bits = []
+            here = get_session_slug()
+            for slug in ready:
+                try:
+                    n = len(ExcelStore(workbook_path(slug)).load_all_opportunities())
+                except Exception:  # noqa: BLE001
+                    n = 0
+                mark = " ← you are here" if slug == here else ""
+                bits.append(f"`{slug}` ({n} rows){mark}")
+            st.info("Ready workspaces: " + " · ".join(bits))
+    except Exception:  # noqa: BLE001
+        pass
     with st.expander("Other workspaces"):
         rows = list_workspaces()
         if rows:
@@ -123,7 +182,7 @@ def render_my_agent_setup() -> None:
     types = sorted({e.lstrip(".") for e in ALLOWED_EXT if e != ".json"})
     for cat, label, help_text in DOC_CATEGORIES:
         with st.expander(
-            f"{label}  (`data/workspaces/{get_active_slug()}/documents/{cat}/`)",
+            f"{label}  (`data/workspaces/{get_session_slug()}/documents/{cat}/`)",
             expanded=(cat == "cv"),
         ):
             st.caption(help_text)
@@ -134,15 +193,23 @@ def render_my_agent_setup() -> None:
                 key=f"setup_doc_up_{cat}",
             )
             if up and st.button(f"Save to {cat}", key=f"setup_doc_save_{cat}"):
+                # Parse first without applying so we can switch nickname before fill
                 path = save_upload(up.name, up.getvalue(), category=cat)
                 result = process_upload(
                     path,
-                    apply_to_profile=(cat in _FILL_FROM_DOC),
+                    apply_to_profile=False,
                     category=cat,
                 )
                 if result.get("ok"):
                     sug = result.get("suggestions") or {}
-                    if result.get("profile_filled"):
+                    if cat in _FILL_FROM_DOC and sug.get("name"):
+                        moved = _maybe_auto_nickname_from_name(str(sug.get("name") or ""))
+                        if moved:
+                            st.session_state["setup_auto_nick"] = moved
+                            # Re-save into the new workspace folder
+                            path = save_upload(up.name, up.getvalue(), category=cat)
+                    if cat in _FILL_FROM_DOC and sug:
+                        apply_suggestions_to_profile(sug, overwrite_empty_only=True)
                         st.session_state["setup_last_fill"] = _format_fill_summary(sug)
                         st.session_state["setup_last_file"] = path.name
                     else:
@@ -170,6 +237,11 @@ def render_my_agent_setup() -> None:
                         else:
                             st.error(out.get("error") or "remove failed")
 
+    if st.session_state.get("setup_auto_nick"):
+        st.success(
+            f"Workspace nickname set to **`{st.session_state.pop('setup_auto_nick')}`** "
+            "from your CV name (keeps your hunt separate from other users)."
+        )
     if st.session_state.get("setup_last_fill"):
         st.info(
             f"From `{st.session_state.get('setup_last_file', 'document')}` → "
@@ -200,7 +272,7 @@ def render_my_agent_setup() -> None:
     st.divider()
 
     # Refresh after possible autofill
-    p = get_active_profile(refresh=True)
+    p = get_profile(get_session_slug(), refresh=True)
 
     # ----- 3–5. Form: identity + looking for + modes -----
     st.markdown("### 3 · Who you are")
@@ -265,9 +337,17 @@ def render_my_agent_setup() -> None:
             "Looking for",
             p.looking_for,
             height=90,
-            placeholder="e.g. CFO OR Finance Manager OR CMA accounting   or   Staff Nurse UAE   or   React Next.js",
-            help="Write roles/skills you want. Agent builds search packs from this.",
+            placeholder="e.g. Research Assistant OR Policy Analyst   or   Staff Nurse UAE   or   React OR Next.js",
+            help=(
+                "Short role query for job boards (OR-separated). "
+                "Long bios are auto-converted to a search query when you Save."
+            ),
         )
+        if is_essay_looking_for(p.looking_for):
+            st.caption(
+                "⚠ This Looking-for reads like a bio — Save will rewrite it into a short "
+                "search query from your titles / headline."
+            )
         titles = st.text_input(
             "Target job titles (comma-separated)",
             ", ".join(p.target_titles),
@@ -319,8 +399,17 @@ def render_my_agent_setup() -> None:
         visa = st.checkbox(
             "Require visa sponsorship / remote-international language",
             p.require_visa_sponsorship,
-            help="Keep on if you need overseas hire, sponsorship, or worldwide remote.",
+            help=(
+                "ON = keep only jobs that explicitly say visa/sponsorship/worldwide hire. "
+                "Often yields near-zero for junior / NGO / research roles. "
+                "Leave OFF for flexible search; keep hybrid/onsite + Open to relocation."
+            ),
         )
+        if visa:
+            st.warning(
+                "Visa filter is ON — most listings without explicit sponsorship wording "
+                "will be dropped. Turn OFF if you see 0 results."
+            )
         reloc = st.checkbox(
             "Open to relocation",
             p.allow_relocation,
@@ -338,9 +427,14 @@ def render_my_agent_setup() -> None:
             placeholder="e.g. India",
         )
 
-        submitted = st.form_submit_button("Save everything for agent", type="primary")
+        c_save, c_hunt = st.columns(2)
+        submitted = c_save.form_submit_button("Save profile only")
+        submitted_hunt = c_hunt.form_submit_button(
+            "Start hunting",
+            type="primary",
+        )
 
-    if submitted:
+    if submitted or submitted_hunt:
         p.name = name.strip()
         p.email = email.strip()
         p.phone = phone.strip()
@@ -361,16 +455,48 @@ def render_my_agent_setup() -> None:
         p.allow_relocation = bool(reloc)
         p.markets = _split_list(markets)
         p.exclude_markets = _split_list(exclude) or ["India"]
-        save_profile(p)
-        persist_to_browser(reason="save_form")
-        st.session_state.pop("setup_last_fill", None)
-        st.success("Saved to server + browser localStorage. Refresh keeps your data.")
-        st.rerun()
+
+        moved = _maybe_auto_nickname_from_name(p.name)
+        if moved:
+            st.session_state["setup_auto_nick"] = moved
+        slug = get_session_slug()
+
+        if submitted_hunt:
+            outcome = _save_and_start_agent(p)
+            persist_to_browser(reason="save_and_hunt")
+            st.session_state.pop("setup_last_fill", None)
+            norm = outcome.get("normalize") or {}
+            disc = outcome.get("discovery") or {}
+            msg = (
+                f"Saved **`{outcome.get('slug') or slug}`**. "
+                f"Hunt finished: **+{disc.get('added', 0)} new** "
+                f"(kept {disc.get('kept', 0)} this pass). "
+                f"Open **Overview** to see rows."
+            )
+            if outcome.get("cloud"):
+                msg += " (Streamlit Cloud inline hunt.)"
+            if norm.get("looking_for_normalized"):
+                msg += f" Looking-for → `{norm.get('looking_for_after')}`."
+            st.session_state["setup_hunt_msg"] = msg
+            st.rerun()
+        else:
+            norm = prepare_profile_for_hunt(p)
+            save_profile(p, slug=slug)
+            persist_to_browser(reason="save_form")
+            st.session_state.pop("setup_last_fill", None)
+            note = "Saved to server + browser localStorage."
+            if norm.get("looking_for_normalized"):
+                note += f" Looking-for → `{norm.get('looking_for_after')}`."
+            st.session_state["setup_hunt_msg"] = note + " Click **Start hunting** when ready."
+            st.rerun()
+
+    if st.session_state.get("setup_hunt_msg"):
+        st.success(st.session_state.pop("setup_hunt_msg"))
 
     st.download_button(
         "Export profile JSON",
-        data=json.dumps(export_profile_json(), indent=2),
-        file_name=f"profile_{get_active_slug()}.json",
+        data=json.dumps(export_profile_json(get_session_slug()), indent=2),
+        file_name=f"profile_{get_session_slug()}.json",
         mime="application/json",
         key="setup_export_json",
     )
@@ -378,8 +504,8 @@ def render_my_agent_setup() -> None:
     st.divider()
 
     # ----- 6. Ready / hunt -----
-    st.markdown("### 6 · Ready — start the agent")
-    p = get_active_profile(refresh=True)
+    st.markdown("### 6 · Start hunting")
+    p = get_profile(get_session_slug(), refresh=True)
     ready = profile_ready(p)
     if ready:
         st.info(
@@ -387,9 +513,9 @@ def render_my_agent_setup() -> None:
             f"Modes: {', '.join(p.work_modes)} · Markets: {', '.join(p.markets[:5]) or '—'}"
         )
     else:
-        st.warning("Upload a CV above (or fill Looking-for / titles), then Save.")
+        st.warning("Upload a CV above (or fill Looking-for / titles), then **Start hunting**.")
 
-    store = store_for_active()
+    store = session_store()
     store.ensure_workbook()
     stats = store.get_statistics()
     m = st.columns(4)
@@ -397,8 +523,12 @@ def render_my_agent_setup() -> None:
     m[1].metric("New today", stats.get("new_today", 0))
     m[2].metric("Jobs", stats.get("jobs", 0))
     m[3].metric("Clients", stats.get("clients", 0))
-    st.caption("Use sidebar **Start** / **Run discovery now** — agent reads this setup.")
-    if st.button("Preview search packs"):
+    st.caption(
+        "**Start hunting** always scrapes for this nickname’s profile and writes Excel here. "
+        "Works on Streamlit Cloud and local/VPS."
+    )
+    b1, b2 = st.columns(2)
+    if b1.button("Preview search packs"):
         from agent.profile.packs import packs_from_profile
 
         packs = packs_from_profile(p)
@@ -407,6 +537,14 @@ def render_my_agent_setup() -> None:
                 {"id": x.id, "label": x.label, "query": x.freehire_q}
                 for x in packs
             ]
+        )
+    if b2.button("Start hunting", type="primary", disabled=not ready, key="setup_hunt_btn"):
+        outcome = _save_and_start_agent(p)
+        persist_to_browser(reason="hunt_now")
+        disc = outcome.get("discovery") or {}
+        st.success(
+            f"Done for **`{get_session_slug()}`**: +{disc.get('added', 0)} new "
+            f"(kept {disc.get('kept', 0)}). Open **Overview**."
         )
 
 
@@ -445,5 +583,5 @@ def _split_list(raw: str) -> list[str]:
 
 
 def profile_ready(p: UserProfile | None = None) -> bool:
-    p = p or get_active_profile()
+    p = p or get_profile(get_session_slug(), refresh=True)
     return bool(p.looking_for or p.target_titles or p.skills)
