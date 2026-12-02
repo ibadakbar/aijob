@@ -15,6 +15,47 @@ _STOP = {
     "officer",
 }
 
+# Generic title words — matching ONLY these must NOT keep a listing
+# (e.g. "assistant" alone → roadside CSR; "analyst" alone → Data Analyst).
+_GENERIC_ROLE = {
+    "assistant",
+    "associate",
+    "analyst",
+    "manager",
+    "program",
+    "project",
+    "development",
+    "relations",
+    "consultant",
+    "coordinator",
+    "specialist",
+    "officer",
+    "support",
+    "learning",
+    "employee",
+    "junior",
+    "senior",
+    "lead",
+    "head",
+    "director",
+    "administrator",
+    "executive",
+    "advisor",
+    "adviser",
+    "intern",
+    "internship",
+    "representative",
+    "agent",
+    "csr",
+    "response",
+    "services",
+    "service",
+    "operations",
+    "operation",
+    "admin",
+    "administration",
+}
+
 # Role-shaped software signals only (bare python/aws alone must NOT flip software mode)
 _TECH_ROLE_HINTS = {
     "react", "nextjs", "next.js", "nodejs", "node.js", "typescript", "javascript",
@@ -132,7 +173,11 @@ def text_matches_profile(
     profile: Any | None = None,
     tokens: set[str] | None = None,
 ) -> bool:
-    """True when the *title/role* aligns with Looking-for / target titles."""
+    """True when the *title/role* aligns with Looking-for / target titles.
+
+    Weak/generic words alone (assistant, analyst, program, …) are not enough —
+    require a multi-word title phrase or at least one strong domain token.
+    """
     title_l = (title or "").casefold()
     blob_extra = f"{title_l} {(description or '').casefold()} {(skills or '').casefold()}"
 
@@ -143,13 +188,39 @@ def text_matches_profile(
     toks = tokens if tokens is not None else relevance_tokens(profile)
     if not toks:
         return False
-    if not any(_token_in_text(t, title_l) for t in toks):
-        return False
+
     # Non-software profiles must not keep software-engineer titles
     if profile is not None and not profile_is_software(profile):
         if _SOFTWARE_TITLE_RE.search(title_l):
             return False
-    return True
+
+    # 1) Multi-word title / looking-for phrases (best signal)
+    phrases = sorted(
+        (t for t in toks if " " in t and len(t) >= 8),
+        key=len,
+        reverse=True,
+    )
+    if any(p in title_l for p in phrases):
+        return True
+
+    # Also try target_titles verbatim
+    for raw in getattr(profile, "target_titles", None) or []:
+        phrase = re.sub(r"\s+", " ", str(raw)).strip().casefold()
+        if len(phrase) >= 8 and phrase in title_l:
+            return True
+
+    # 2) Strong domain tokens (not generic assistant/analyst/program/…)
+    strong = {
+        t
+        for t in toks
+        if " " not in t and t not in _GENERIC_ROLE and t not in _STOP and len(t) >= 4
+    }
+    strong_hits = [t for t in strong if _token_in_text(t, title_l)]
+    if strong_hits:
+        return True
+
+    # 3) Weak-only matches (assistant, analyst, program, …) → drop
+    return False
 
 
 def record_matches_profile(rec: Any, profile: Any | None = None) -> bool:
