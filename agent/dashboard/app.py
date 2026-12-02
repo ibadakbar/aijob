@@ -300,10 +300,20 @@ else:
 if st.button("Find jobs now", type="primary", key="banner_find_jobs"):
     with st.spinner("Searching boards for your Looking-for… 30–90s"):
         disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
-    st.success(
-        f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)} · "
-        f"workspace `{disc.get('slug')}`. Open Overview."
-    )
+    if disc.get("skipped") or disc.get("error") or (
+        int(disc.get("added") or 0) == 0 and int(disc.get("kept") or 0) == 0
+    ):
+        st.warning(
+            f"Workspace `{disc.get('slug')}` · +{disc.get('added', 0)} new · "
+            f"kept {disc.get('kept', 0)} · looking: `{disc.get('looking_for') or '—'}` · "
+            f"{disc.get('reason') or disc.get('error') or disc.get('skipped') or 'no hits'}. "
+            "Fill Looking-for/titles on My Agent Setup, uncheck visa filter, Save, retry."
+        )
+    else:
+        st.success(
+            f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)} · "
+            f"workspace `{disc.get('slug')}`. Open Overview."
+        )
     st.rerun()
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
@@ -356,9 +366,11 @@ else:
 if st.sidebar.button("Find jobs now", type="primary"):
     with st.spinner("Inline hunt running…"):
         disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
-    st.sidebar.success(
-        f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)}"
-    )
+    msg = f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)}"
+    if disc.get("error") or disc.get("reason") or disc.get("skipped"):
+        st.sidebar.warning(msg + f" · {disc.get('error') or disc.get('reason') or disc.get('skipped')}")
+    else:
+        st.sidebar.success(msg)
     st.rerun()
 
 # Background loop controls — VPS/local only (hidden on Streamlit Cloud)

@@ -99,19 +99,41 @@ def run_inline_discovery(
             }
 
     # Hunt only THIS slug (not every ready workspace — session-safe)
-    out = runner._run_jobs_for_slug(target, jobs_cfg)
+    try:
+        out = runner._run_jobs_for_slug(target, jobs_cfg)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "ok": False,
+            "cloud": cloud,
+            "engine": engine,
+            "slug": target,
+            "added": 0,
+            "kept": 0,
+            "workspaces": [target],
+            "error": str(exc),
+            "looking_for": (prof.looking_for or "")[:120],
+        }
     jobs_block = out.get("jobs") if isinstance(out.get("jobs"), dict) else {}
     store = store_for_slug(target)
     store.ensure_workbook()
+    added = int(jobs_block.get("added") or 0)
+    kept = int(jobs_block.get("kept") or 0)
+    reason = ""
+    if added == 0 and kept == 0:
+        reason = (
+            "No rows kept — check Looking-for/titles, turn OFF visa filter, "
+            "or wait and retry (boards may be slow on Cloud)."
+        )
     return {
         "ok": True,
         "cloud": cloud,
         "engine": engine,
         "slug": target,
-        "added": int(jobs_block.get("added") or 0),
-        "kept": int(jobs_block.get("kept") or 0),
+        "added": added,
+        "kept": kept,
         "workspaces": [target],
         "looking_for": (out.get("looking_for") or "")[:120],
+        "reason": reason,
         "raw": out,
     }
 
