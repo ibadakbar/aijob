@@ -36,13 +36,9 @@ from agent.models.opportunity import (  # noqa: E402
     parse_datetime_flexible,
 )
 from agent.scheduler.runner import (  # noqa: E402
-    is_agent_alive,
     live_status,
     load_control,
     load_state,
-    request_stop_agent,
-    set_control,
-    start_agent_process,
 )
 from agent.profile.loader import get_profile  # noqa: E402
 from agent.storage.excel_store import ExcelStore  # noqa: E402
@@ -299,7 +295,8 @@ from agent.dashboard.discover import (  # noqa: E402
     empty_hunt_guidance,
     hunt_mode_label,
     is_streamlit_cloud,
-    run_inline_discovery,
+    start_continuous_hunt,
+    stop_continuous_hunt,
 )
 
 _agent_live = live_status()
@@ -307,58 +304,84 @@ _cloud = is_streamlit_cloud()
 _mode_label = hunt_mode_label()
 if _cloud:
     st.info(
-        f"**{_mode_label}:** **Start hunting** on My Agent Setup or **Find jobs now**. "
-        "Search runs inside this page — no 24/7 background agent on Community Cloud."
+        f"**{_mode_label}:** **Start** runs one search pass here "
+        "(Community Cloud cannot keep a 24/7 loop)."
     )
 elif not _agent_live.get("alive"):
     st.warning(
-        f"**{_mode_label}.** Background agent optional on VPS. "
-        "**Start hunting** / **Find jobs now** still work inline."
+        "**Agent stopped.** Click **Start** — it searches with rotating methods "
+        "until you click **Stop**."
     )
 else:
     st.success(
-        f"**{_mode_label}** (pid {_agent_live.get('pid')}) · workspace "
-        f"`{_session_slug}` · Looking-for: {_looking_banner}"
+        f"**Agent RUNNING** (pid {_agent_live.get('pid')}) · workspace "
+        f"`{_session_slug}` · Looking-for: {_looking_banner} · "
+        "keeps hunting until Stop"
     )
 
 
-def _run_banner_hunt() -> None:
+def _run_start_continuous() -> None:
     stages: list[str] = []
 
     def _cb(stage: str, extra: dict) -> None:
         stages.append(stage)
 
-    with st.status("Inline hunt — queued → sources → Excel…", expanded=True) as status:
-        disc = run_inline_discovery(engine="jobs", slug=get_session_slug(), progress=_cb)
+    with st.status(
+        "Starting agent — first pass, then continuous search until Stop…",
+        expanded=True,
+    ) as status:
+        out = start_continuous_hunt(
+            slug=get_session_slug(),
+            first_pass=True,
+            progress=_cb,
+        )
+        disc = out.get("discovery") or {}
         st.write(" → ".join(stages) or "—")
-        st.caption(f"Mode: {disc.get('mode') or _mode_label}")
         added = int(disc.get("added") or 0)
         kept = int(disc.get("kept") or 0)
         if disc.get("busy") or disc.get("error"):
             status.update(label=disc.get("error") or "busy", state="error")
             st.error(disc.get("error") or "Hunt locked")
-        elif disc.get("skipped") or (added == 0 and kept == 0):
+        elif out.get("continuous") and out.get("agent_alive"):
+            status.update(
+                label=f"RUNNING · first pass +{added} (kept {kept})",
+                state="complete",
+            )
+            st.session_state["overview_banner"] = (
+                f"**{added} new** on first pass. Agent keeps searching until Stop."
+            )
+            st.session_state["dashboard_page"] = "Overview"
+            st.success(
+                f"Agent ON (pid {(out.get('start') or {}).get('pid')}) · "
+                f"+{added} · `{out.get('slug')}`"
+            )
+        elif disc.get("skipped") or (added == 0 and kept == 0 and not out.get("continuous")):
             reason = disc.get("reason") or empty_hunt_guidance(
                 visa_on=bool(disc.get("visa_on", _visa_banner)),
                 looking_for=str(disc.get("looking_for") or ""),
             )
             status.update(label="No new rows", state="complete")
             st.warning(
-                f"Workspace `{disc.get('slug')}` · +{added} · kept {kept} · "
-                f"`{disc.get('looking_for') or '—'}` · {reason}"
+                f"Workspace `{disc.get('slug')}` · +{added} · kept {kept} · {reason}"
             )
         else:
             status.update(label=f"+{added} new · kept {kept}", state="complete")
             st.session_state["overview_banner"] = (
-                f"**{added} new** for you (kept {kept}). Review Overview."
+                f"**{added} new** (kept {kept}). "
+                + ("Agent continues until Stop." if out.get("continuous") else "")
             )
             st.session_state["dashboard_page"] = "Overview"
-            st.success(f"+{added} new · kept {kept} · `{disc.get('slug')}`.")
+            st.success(f"+{added} · `{out.get('slug')}`")
     st.rerun()
 
 
-if st.button("Find jobs now", type="primary", key="banner_find_jobs"):
-    _run_banner_hunt()
+_bs1, _bs2 = st.columns(2)
+if _bs1.button("Start", type="primary", key="banner_start_agent"):
+    _run_start_continuous()
+if _bs2.button("Stop", key="banner_stop_agent", disabled=not _agent_live.get("alive")):
+    stop_continuous_hunt()
+    st.warning("Agent stopped.")
+    st.rerun()
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
 _PAGES = [
@@ -403,41 +426,24 @@ def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
 # Sidebar controls — Start launches a detached worker that survives Streamlit reruns
 # (search / filters / page changes do NOT stop the agent).
 st.sidebar.caption(f"Your workspace: `{get_session_slug()}`")
-st.sidebar.caption(f"Hunt: {_mode_label}")
 _side_st = live_status()
 if _cloud:
-    st.sidebar.info("Host: Streamlit Cloud · one-shot")
+    st.sidebar.info("Cloud · Start = one search pass")
 elif _side_st.get("alive"):
-    st.sidebar.success(f"BG agent: ON (pid {_side_st.get('pid')})")
+    st.sidebar.success(f"Agent ON (pid {_side_st.get('pid')}) · until Stop")
 else:
-    st.sidebar.caption("BG agent: off (inline hunt OK)")
+    st.sidebar.caption("Agent off — click Start to hunt continuously")
 
-if st.sidebar.button("Find jobs now", type="primary", key="sidebar_find_jobs"):
-    _run_banner_hunt()
-
-# Background loop controls — VPS/local only (hidden on Streamlit Cloud)
-if not _cloud:
-    c1, c2, c3, c4 = st.sidebar.columns(4)
-    if c1.button("BG Start", help="Local/VPS 24/7 background loop"):
-        result = start_agent_process()
-        set_control("run_now")
-        st.sidebar.success(f"BG agent pid {result.get('pid')}")
-    if c2.button("Pause"):
-        if is_agent_alive():
-            set_control("pause")
-            st.sidebar.warning("Paused")
-        else:
-            st.sidebar.error("No BG agent")
-    if c3.button("Resume"):
-        if is_agent_alive():
-            set_control("run")
-            st.sidebar.success("Resumed")
-        else:
-            result = start_agent_process()
-            st.sidebar.success(f"Restarted {result.get('pid')}")
-    if c4.button("BG Stop"):
-        result = request_stop_agent(force=True)
-        st.sidebar.info("Stopped" if result.get("stopped") else str(result))
+if st.sidebar.button("Start", type="primary", key="sidebar_start_agent"):
+    _run_start_continuous()
+if st.sidebar.button(
+    "Stop",
+    key="sidebar_stop_agent",
+    disabled=_cloud or not _side_st.get("alive"),
+):
+    stop_continuous_hunt()
+    st.sidebar.warning("Stopped")
+    st.rerun()
 
 if st.sidebar.button("Backup workbook"):
     path = session_store().backup("dashboard")

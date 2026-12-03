@@ -9,7 +9,7 @@ Any profession. No auth. Each visitor picks a **nickname**, uploads a CV, confir
    - **Nickname** — workspace slug (or leave `default`; CV name can auto-switch)
    - **Upload CV** — PDF/DOCX/TXT (images store-only; **no OCR** in v1); optional LinkedIn/projects
    - **Profile form** — identity, Looking-for, titles, skills, markets, work modes, visa
-   - **Start hunting** — staged progress (queued → sources → Excel)
+   - **Start** — first search pass, then continuous rotating methods until **Stop**
 3. After a successful hunt you land on **Overview** with an “N new for you” banner  
 4. Rows live in `data/workspaces/<nickname>/opportunities.xlsx`
 

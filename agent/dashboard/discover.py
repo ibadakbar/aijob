@@ -212,32 +212,77 @@ def run_inline_discovery(
         }
 
 
+def start_continuous_hunt(
+    *,
+    slug: str | None = None,
+    first_pass: bool = True,
+    progress: ProgressCb | None = None,
+) -> dict[str, Any]:
+    """Start agent loop that keeps searching with rotating methods until Stop.
+
+    Local/VPS: spawns detached BG worker (Freehire, JobSpy, dorks, visa/ATS, …)
+    and kicks an immediate cycle. Cloud: one inline pass only (no 24/7 process).
+    """
+    from agent.profile.workspace import get_active_slug, slugify
+    from agent.scheduler.runner import is_agent_alive, set_control, start_agent_process
+
+    target = slugify(slug or get_active_slug())
+    cloud = is_streamlit_cloud()
+    start: dict[str, Any] = {"ok": False, "skipped": True, "reason": "cloud"}
+    if not cloud:
+        try:
+            start = start_agent_process(force_restart=False)
+            set_control("run_now")
+        except Exception as exc:  # noqa: BLE001
+            start = {"ok": False, "error": str(exc)}
+
+    discovery: dict[str, Any] = {"ok": True, "skipped": True, "reason": "no_first_pass"}
+    if first_pass:
+        discovery = run_inline_discovery(engine="jobs", slug=target, progress=progress)
+
+    return {
+        "slug": target,
+        "start": start,
+        "discovery": discovery,
+        "agent_alive": False if cloud else is_agent_alive(),
+        "cloud": cloud,
+        "continuous": not cloud,
+        "mode": hunt_mode_label(),
+    }
+
+
+def stop_continuous_hunt() -> dict[str, Any]:
+    """Stop the background search loop."""
+    from agent.scheduler.runner import is_agent_alive, request_stop_agent
+
+    if is_streamlit_cloud():
+        return {"ok": True, "stopped": True, "cloud": True, "note": "Cloud has no BG loop"}
+    try:
+        result = request_stop_agent(force=True)
+        return {**result, "ok": True, "cloud": False, "agent_alive": is_agent_alive()}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc), "cloud": False}
+
+
 def save_profile_and_hunt(profile: Any, *, slug: str | None = None, progress: ProgressCb | None = None) -> dict[str, Any]:
-    """Normalize + save + always run inline discovery for one slug."""
+    """Normalize + save + start continuous hunt (BG loop) with an immediate first pass."""
     from agent.profile.loader import save_profile
     from agent.profile.normalize import prepare_profile_for_hunt
     from agent.profile.workspace import get_active_slug, slugify
-    from agent.scheduler.runner import is_agent_alive, set_control, start_agent_process
+    from agent.scheduler.runner import is_agent_alive
 
     target = slugify(slug or get_active_slug())
     norm = prepare_profile_for_hunt(profile)
     save_profile(profile, slug=target)
 
-    start: dict[str, Any] = {"ok": False, "skipped": True, "reason": "cloud_or_inline"}
-    if not is_streamlit_cloud():
-        try:
-            start = start_agent_process()
-            set_control("run_now")
-        except Exception as exc:  # noqa: BLE001
-            start = {"ok": False, "error": str(exc)}
-
-    discovery = run_inline_discovery(engine="jobs", slug=target, progress=progress)
+    continuous = start_continuous_hunt(slug=target, first_pass=True, progress=progress)
     return {
         "slug": target,
         "normalize": norm,
-        "start": start,
-        "discovery": discovery,
-        "agent_alive": is_agent_alive(),
-        "cloud": is_streamlit_cloud(),
+        "start": continuous.get("start") or {},
+        "discovery": continuous.get("discovery") or {},
+        "agent_alive": continuous.get("agent_alive", is_agent_alive()),
+        "cloud": continuous.get("cloud", is_streamlit_cloud()),
+        "continuous": continuous.get("continuous", False),
         "mode": hunt_mode_label(),
     }

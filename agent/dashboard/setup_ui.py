@@ -53,7 +53,7 @@ def _maybe_auto_nickname_from_name(name: str) -> str | None:
 
 
 def _hunt_with_progress(p: UserProfile) -> dict:
-    """Normalize, save, and hunt with staged status UI."""
+    """Save profile, run first search pass, keep BG agent searching until Stop."""
     from agent.dashboard.discover import save_profile_and_hunt
 
     slug = get_session_slug()
@@ -72,25 +72,40 @@ def _hunt_with_progress(p: UserProfile) -> dict:
         st.session_state["_hunt_stage_label"] = label
 
     with st.status(
-        "Hunting jobs for your profile (Freehire / JobSpy / dorks) — wait 30–90s…",
+        "Starting continuous hunt (Freehire / JobSpy / dorks / more) — first pass 30–90s…",
         expanded=True,
     ) as status:
         outcome = save_profile_and_hunt(p, slug=slug, progress=_cb)
-        label = st.session_state.pop("_hunt_stage_label", "Done")
         disc = outcome.get("discovery") or {}
+        continuous = bool(outcome.get("continuous"))
+        alive = bool(outcome.get("agent_alive"))
         if disc.get("busy") or disc.get("error"):
             status.update(label=f"Hunt blocked: {disc.get('error') or 'busy'}", state="error")
-        elif disc.get("skipped"):
+        elif disc.get("skipped") and not continuous:
             status.update(label=f"Skipped — {disc.get('reason')}", state="error")
-        elif int(disc.get("added") or 0) == 0 and int(disc.get("kept") or 0) == 0:
-            status.update(label=disc.get("reason") or "No new rows", state="complete")
         else:
-            status.update(
-                label=f"Done · +{disc.get('added', 0)} new · kept {disc.get('kept', 0)} · {label}",
-                state="complete",
-            )
+            added = int(disc.get("added") or 0)
+            kept = int(disc.get("kept") or 0)
+            if continuous and alive:
+                status.update(
+                    label=f"Agent RUNNING · first pass +{added} (kept {kept}) · keeps searching until Stop",
+                    state="complete",
+                )
+            elif continuous:
+                status.update(
+                    label=f"Start requested · first pass +{added} · check sidebar if agent is ON",
+                    state="complete",
+                )
+            else:
+                status.update(
+                    label=f"Cloud one-shot · +{added} (kept {kept}) — no 24/7 loop on Cloud",
+                    state="complete",
+                )
         st.write("Stages:", " → ".join(stages) or "—")
-        st.caption(f"Mode: {outcome.get('mode') or disc.get('mode') or '—'}")
+        if continuous:
+            st.caption("Methods rotate in the background until you click **Stop**.")
+        else:
+            st.caption(f"Mode: {outcome.get('mode') or disc.get('mode') or '—'}")
     outcome["_stages"] = stages
     return outcome
 
@@ -391,7 +406,10 @@ def render_my_agent_setup() -> None:
 
         c_save, c_hunt = st.columns(2)
         submitted = c_save.form_submit_button("Save profile only")
-        submitted_hunt = c_hunt.form_submit_button("Start hunting", type="primary")
+        submitted_hunt = c_hunt.form_submit_button(
+            "Start (keeps searching until Stop)",
+            type="primary",
+        )
 
     if submitted or submitted_hunt:
         p.name = name.strip()
@@ -453,9 +471,16 @@ def render_my_agent_setup() -> None:
                     msg += f" Looking-for → `{norm.get('looking_for_after')}`."
                 if disc.get("reason") and added == 0:
                     msg += f" {disc['reason']}"
+                if outcome.get("continuous") and outcome.get("agent_alive"):
+                    msg += " **Agent keeps searching** (rotating methods) until you click **Stop**."
                 st.session_state["setup_hunt_msg"] = msg
                 st.session_state["overview_banner"] = (
-                    f"**{added} new** for you this hunt (kept {kept}). Review rows below."
+                    f"**{added} new** on first pass (kept {kept}). "
+                    + (
+                        "Agent is running continuously — open Overview anytime."
+                        if outcome.get("continuous")
+                        else "Review rows below."
+                    )
                 )
                 st.session_state["dashboard_page"] = "Overview"
             st.rerun()
@@ -467,7 +492,9 @@ def render_my_agent_setup() -> None:
             note = "Saved to server + browser localStorage."
             if norm.get("looking_for_normalized"):
                 note += f" Looking-for → `{norm.get('looking_for_after')}`."
-            st.session_state["setup_hunt_msg"] = note + " Click **Start hunting** when ready."
+            st.session_state["setup_hunt_msg"] = (
+                note + " Click **Start** when ready — it keeps searching until **Stop**."
+            )
             st.rerun()
 
     st.download_button(
@@ -480,11 +507,18 @@ def render_my_agent_setup() -> None:
 
     st.divider()
 
-    # ----- Ready / metrics / hunt -----
-    st.markdown("### Start hunting")
+    # ----- Ready / metrics / continuous start-stop -----
+    st.markdown("### Agent search")
+    from agent.dashboard.discover import stop_continuous_hunt
+    from agent.scheduler.runner import is_agent_alive, live_status
+
     p = get_profile(get_session_slug(), refresh=True)
     ready = profile_is_ready(p)
-    st.caption(f"Mode: **{hunt_mode_label()}**")
+    alive = is_agent_alive()
+    st.caption(
+        f"Mode: **{hunt_mode_label()}** · "
+        + ("**RUNNING** — searching until you Stop" if alive else "stopped")
+    )
     if ready:
         levels = normalize_levels(p.experience_levels)
         level_txt = (
@@ -496,7 +530,7 @@ def render_my_agent_setup() -> None:
             f"Modes: {', '.join(p.work_modes)} · Markets: {', '.join(p.markets[:5]) or '—'}"
         )
     else:
-        st.warning("Upload a CV (or fill Looking-for / titles), then **Start hunting**.")
+        st.warning("Upload a CV (or fill Looking-for / titles), then **Start**.")
 
     store = session_store()
     store.ensure_workbook()
@@ -507,13 +541,23 @@ def render_my_agent_setup() -> None:
     m[2].metric("Jobs", stats.get("jobs", 0))
     m[3].metric("Clients", stats.get("clients", 0))
 
-    b1, b2 = st.columns(2)
+    st.caption(
+        "**Start** = first search now, then keeps rotating methods (Freehire, JobSpy, "
+        "dorks, visa/ATS, …) until **Stop**."
+    )
+    b1, b2, b3 = st.columns(3)
     if b1.button("Preview search packs"):
         from agent.profile.packs import packs_from_profile
 
         packs = packs_from_profile(p)
         st.json([{"id": x.id, "label": x.label, "query": x.freehire_q} for x in packs])
-    if b2.button("Start hunting", type="primary", disabled=not ready, key="setup_hunt_btn"):
+    if b2.button(
+        "Start",
+        type="primary",
+        disabled=not ready,
+        key="setup_hunt_btn",
+        help="Continuous search until Stop",
+    ):
         outcome = _hunt_with_progress(p)
         persist_to_browser(reason="hunt_now")
         disc = outcome.get("discovery") or {}
@@ -521,17 +565,30 @@ def render_my_agent_setup() -> None:
         kept = int(disc.get("kept") or 0)
         if disc.get("busy") or disc.get("error"):
             st.error(disc.get("error") or "Hunt busy")
-        elif disc.get("skipped"):
+        elif disc.get("skipped") and not outcome.get("continuous"):
             st.warning(f"Skipped: {disc.get('reason')}")
         else:
+            tail = (
+                " Agent keeps searching until Stop."
+                if outcome.get("continuous")
+                else ""
+            )
             st.session_state["setup_hunt_msg"] = (
-                f"Done for **`{get_session_slug()}`**: +{added} new (kept {kept})."
+                f"**`{get_session_slug()}`**: first pass +{added} (kept {kept}).{tail}"
             )
             st.session_state["overview_banner"] = (
-                f"**{added} new** for you this hunt (kept {kept}). Review rows below."
+                f"**{added} new** on first pass (kept {kept}).{tail}"
             )
             st.session_state["dashboard_page"] = "Overview"
             st.rerun()
+    if b3.button("Stop", key="setup_stop_btn", disabled=not alive):
+        stop_continuous_hunt()
+        st.session_state["setup_hunt_msg"] = "Agent stopped — no more background searches."
+        st.rerun()
+    if alive:
+        st.success(
+            f"Agent ON (pid {live_status().get('pid')}) — leave this page; it keeps hunting."
+        )
 
 
 def render_home() -> None:
