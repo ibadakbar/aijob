@@ -37,6 +37,8 @@ class UserProfile:
     skills: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
     exclude_keywords: list[str] = field(default_factory=list)
+    # entry | mid | senior | managerial — empty = all levels
+    experience_levels: list[str] = field(default_factory=list)
 
     markets: list[str] = field(default_factory=list)
     exclude_markets: list[str] = field(default_factory=lambda: ["India"])
@@ -69,6 +71,7 @@ class UserProfile:
             "exclude_markets",
             "work_modes",
             "documents",
+            "experience_levels",
         ):
             if key in raw and isinstance(raw[key], str):
                 raw[key] = [x.strip() for x in raw[key].split(",") if x.strip()]
@@ -81,6 +84,16 @@ class UserProfile:
         modes = [str(m).lower().strip() for m in (raw.get("work_modes") or ["remote"])]
         modes = [m for m in modes if m in ("remote", "hybrid", "onsite")] or ["remote"]
         raw["work_modes"] = modes
+        try:
+            from agent.profile.seniority import normalize_levels
+
+            raw["experience_levels"] = normalize_levels(raw.get("experience_levels"))
+        except Exception:  # noqa: BLE001
+            raw["experience_levels"] = [
+                str(x).strip().lower()
+                for x in (raw.get("experience_levels") or [])
+                if str(x).strip().lower() in ("entry", "mid", "senior", "managerial")
+            ]
         return cls(**raw)
 
     def search_terms(self) -> list[str]:

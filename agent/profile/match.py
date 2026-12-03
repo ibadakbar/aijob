@@ -185,6 +185,20 @@ def text_matches_profile(
         if _token_in_text(ex, blob_extra) or ex in blob_extra:
             return False
 
+    # Experience / seniority gate (entry must not keep senior/manager titles)
+    if profile is not None:
+        try:
+            from agent.profile.seniority import listing_matches_levels
+
+            if not listing_matches_levels(
+                title=title,
+                description=f"{description or ''} {extra or ''}",
+                profile=profile,
+            ):
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+
     toks = tokens if tokens is not None else relevance_tokens(profile)
     if not toks:
         return False

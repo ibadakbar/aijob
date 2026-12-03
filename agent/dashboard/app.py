@@ -132,7 +132,9 @@ def render_date_filter(
         ["All dates", "Today", "Single day", "Date range"],
         horizontal=True,
         key=f"{key_prefix}_date_mode",
-        index=2 if lo == hi else 0,
+        # Always default to All dates — Single-day hid every row after refresh
+        # when Found-at parsing / timezone did not match the picker day.
+        index=0,
     )
 
     start: Optional[date] = None
@@ -262,6 +264,12 @@ def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
         )
     return data
 
+
+# Restore nickname + profile from browser localStorage on EVERY page (not only Setup).
+# Without this, a refresh on Overview reseeds the wrong workspace and looks empty.
+from agent.dashboard.browser_store import hydrate_from_browser  # noqa: E402
+
+hydrate_from_browser()
 
 # Session workspace is the UI source of truth (multi-user safe)
 _session_slug = get_session_slug()
@@ -508,6 +516,25 @@ elif page == "Overview":
     st.subheader("Live metrics (from Excel)")
     if st.session_state.get("overview_banner"):
         st.success(st.session_state.pop("overview_banner"))
+    # Count from the opportunity sheet (source of truth) — stats sheet can lag.
+    _all_live = store.load_all_opportunities()
+    _live_total = len(_all_live)
+    _live_jobs = sum(1 for r in _all_live if (r.opportunity_type or "").lower() == "job")
+    _live_contracts = sum(
+        1 for r in _all_live if (r.opportunity_type or "").lower() in ("contract", "freelance")
+    )
+    _live_clients = sum(1 for r in _all_live if (r.opportunity_type or "").lower() == "client")
+    _live_founders = sum(1 for r in _all_live if (r.opportunity_type or "").lower() == "founder")
+    _live_recruiters = sum(1 for r in _all_live if (r.opportunity_type or "").lower() == "recruiter")
+    _live_grade_a = sum(1 for r in _all_live if (r.grade or "").upper() == "A")
+    _live_emails = sum(1 for r in _all_live if r.contact_email)
+    _live_phones = sum(1 for r in _all_live if getattr(r, "contact_phone", ""))
+    today = date.today()
+    _live_new_today = 0
+    for r in _all_live:
+        d = _row_day(r, "Found at")
+        if d == today:
+            _live_new_today += 1
     try:
         _ap = get_profile(get_session_slug(), refresh=True)
         st.caption(
@@ -516,25 +543,30 @@ elif page == "Overview":
         )
     except Exception:  # noqa: BLE001
         pass
+    st.info(
+        f"Saved listings: **{_live_total}** in `{store.path.name}` "
+        f"(`data/workspaces/{get_session_slug()}/`). Refresh keeps this nickname via "
+        f"`?ws={get_session_slug()}` + browser backup."
+    )
     cols = st.columns(5)
-    cols[0].metric("Total", stats.get("total_opportunities", 0))
-    cols[1].metric("New today", stats.get("new_today", 0))
-    cols[2].metric("Grade A", stats.get("grade_a", 0))
-    cols[3].metric("Jobs", stats.get("jobs", 0))
-    cols[4].metric("Contracts", stats.get("contracts", 0))
+    cols[0].metric("Total", _live_total)
+    cols[1].metric("New today", _live_new_today)
+    cols[2].metric("Grade A", _live_grade_a)
+    cols[3].metric("Jobs", _live_jobs)
+    cols[4].metric("Contracts", _live_contracts)
     cols2 = st.columns(5)
-    cols2[0].metric("Clients", stats.get("clients", 0))
-    cols2[1].metric("Founders", stats.get("founders", 0))
-    cols2[2].metric("Recruiters", stats.get("recruiters", 0))
-    cols2[3].metric("Emails / phones", f"{stats.get('public_emails', 0)} / {stats.get('public_phones', 0)}")
+    cols2[0].metric("Clients", _live_clients)
+    cols2[1].metric("Founders", _live_founders)
+    cols2[2].metric("Recruiters", _live_recruiters)
+    cols2[3].metric("Emails / phones", f"{_live_emails} / {_live_phones}")
     cols2[4].metric("Hunt", _mode_label)
     st.write("Last discovery:", stats.get("last_discovery") or "—")
     st.write("Last Excel update:", stats.get("last_excel_update") or "—")
     st.write("Workbook:", str(store.path))
-    if stats.get("total_opportunities", 0) == 0:
+    if _live_total == 0:
         st.warning(
-            "No listings yet. Finish **My Agent Setup** wizard → **Start hunting**, "
-            "or use **Find jobs now**. Leave visa filter OFF unless you need sponsorship wording."
+            "No listings in this workspace yet. Go to **My Agent Setup → Start hunting**, "
+            "or **Find jobs now**. Check nickname matches the one you hunted with."
         )
     elif _cloud:
         st.info("Cloud one-shot: press **Find jobs now** / **Start hunting** to refresh.")
@@ -544,7 +576,7 @@ elif page == "Overview":
         st.caption("Tip: on a VPS, start the background agent for continuous hunting.")
 
     st.subheader("Ranked opportunities")
-    ov_rows = _visible_rows(store.load_all_opportunities())
+    ov_rows = _visible_rows(_all_live)
     ov_rows, date_label = render_date_filter(ov_rows, key_prefix="overview")
     f1, f2, f3, f4 = st.columns(4)
     ov_q = f1.text_input("Company / title", key="overview_search")

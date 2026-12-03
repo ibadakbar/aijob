@@ -172,6 +172,19 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
     else:
         base_extra["region"] = "global,eu,uk,north_america,mena,apac"
 
+    from agent.profile.seniority import freehire_seniority_param, jobspy_level_hints
+
+    fh_seniority = freehire_seniority_param(getattr(profile, "experience_levels", None))
+    if fh_seniority:
+        base_extra["seniority"] = fh_seniority
+    level_hint = jobspy_level_hints(getattr(profile, "experience_levels", None))
+
+    def _with_level(q: str) -> str:
+        q = (q or "").strip()
+        if not level_hint:
+            return q[:200]
+        return f"{q} {level_hint}".strip()[:220]
+
     packs: list[QueryPack] = [
         QueryPack(
             id="profile_looking_for",
@@ -179,7 +192,7 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
             approach="title",
             freehire_q=looking[:200],
             freehire_extra={**base_extra, "limit": 20},
-            jobspy_query=looking[:200],
+            jobspy_query=_with_level(looking),
             notes="From profile.looking_for",
         ),
         QueryPack(
@@ -188,7 +201,7 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
             approach="title",
             freehire_q=_or_query(titles, limit=5),
             freehire_extra={**base_extra},
-            jobspy_query=_or_query(titles, limit=5),
+            jobspy_query=_with_level(_or_query(titles, limit=5)),
             notes="From profile.target_titles",
         ),
     ]
@@ -200,7 +213,7 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
                 approach="domain",
                 freehire_q=_or_query(skills, limit=5),
                 freehire_extra={**base_extra, "limit": 15},
-                jobspy_query=_or_query(skills, limit=5),
+                jobspy_query=_with_level(_or_query(skills, limit=5)),
                 notes="From profile.skills",
             )
         )

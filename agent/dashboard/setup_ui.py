@@ -1,4 +1,4 @@
-"""Guided My Agent Setup wizard — nickname → CV → review → prefs → hunt."""
+"""Single-page My Agent Setup — nickname, upload, profile form, hunt together."""
 
 from __future__ import annotations
 
@@ -34,16 +34,10 @@ from agent.profile.schema import (
     MOBILITY_REMOTE_INTERNATIONAL,
     UserProfile,
 )
-from agent.profile.workspace import list_workspaces, slugify
+from agent.profile.seniority import LEVEL_LABELS, VALID_LEVELS, normalize_levels
+from agent.profile.workspace import slugify
 
 _FILL_FROM_DOC = frozenset({"cv", "linkedin", "projects"})
-_WIZARD_STEPS = (
-    (1, "Nickname"),
-    (2, "Upload CV"),
-    (3, "Review autofill"),
-    (4, "Search prefs"),
-    (5, "Start hunting"),
-)
 
 
 def _maybe_auto_nickname_from_name(name: str) -> str | None:
@@ -129,64 +123,37 @@ def _format_fill_summary(suggestions: dict) -> str:
     return " · ".join(bits) if bits else "No clear fields found — fill the form manually."
 
 
-def _wizard_step() -> int:
-    step = int(st.session_state.get("setup_wizard_step") or 1)
-    return max(1, min(5, step))
-
-
-def _set_step(step: int) -> None:
-    st.session_state["setup_wizard_step"] = max(1, min(5, int(step)))
-
-
-def _go_overview_after_hunt(added: int, kept: int, msg: str) -> None:
-    st.session_state["setup_hunt_msg"] = msg
-    st.session_state["overview_banner"] = (
-        f"**{added} new** for you this hunt (kept {kept}). Review rows below."
-    )
-    st.session_state["dashboard_page"] = "Overview"
-    _set_step(5)
-
-
-def _render_step_indicator(current: int) -> None:
-    cols = st.columns(len(_WIZARD_STEPS))
-    for i, (num, label) in enumerate(_WIZARD_STEPS):
-        if num < current:
-            cols[i].success(f"{num} · {label}")
-        elif num == current:
-            cols[i].info(f"**{num} · {label}**")
-        else:
-            cols[i].caption(f"{num} · {label}")
-
-
-def _nav_row(*, back: int | None, next_step: int | None, next_label: str = "Continue", next_disabled: bool = False) -> None:
-    c1, c2, _ = st.columns([1, 1, 2])
-    if back is not None and c1.button("← Back", key=f"wiz_back_{_wizard_step()}"):
-        _set_step(back)
-        st.rerun()
-    if next_step is not None and c2.button(
-        next_label,
-        type="primary",
-        disabled=next_disabled,
-        key=f"wiz_next_{_wizard_step()}",
-    ):
-        _set_step(next_step)
-        st.rerun()
+def _render_confidence_preview(confidence: dict) -> None:
+    if not confidence:
+        return
+    high = [k for k, v in confidence.items() if v == "high"]
+    med = [k for k, v in confidence.items() if v == "medium"]
+    low = [k for k, v in confidence.items() if v == "low"]
+    c1, c2, c3 = st.columns(3)
+    c1.success("High: " + (", ".join(high) if high else "—"))
+    c2.warning("Medium: " + (", ".join(med) if med else "—"))
+    c3.error("Low / empty: " + (", ".join(low) if low else "—"))
 
 
 def render_my_agent_setup() -> None:
-    """Gated wizard: nickname → upload → review → prefs → hunt."""
-    from agent.dashboard.browser_store import hydrate_from_browser, persist_to_browser
+    """One page: nickname + upload + form + hunt (no step wizard)."""
+    from agent.dashboard.browser_store import persist_to_browser
     from agent.dashboard.discover import hunt_mode_label, is_streamlit_cloud
 
-    hydrate_from_browser()
+    # hydrate_from_browser() already ran in app.py (all pages).
     restored = st.session_state.get("_ujfa_ls_restored")
     if restored and restored.get("ok") and restored.get("slug"):
-        set_session_slug(str(restored["slug"]), sync_disk_active=True)
+        want = slugify(str(restored["slug"]))
+        if get_session_slug() != want:
+            set_session_slug(want, sync_disk_active=True)
+
+    # Drop any leftover wizard step state
+    st.session_state.pop("setup_wizard_step", None)
 
     st.subheader("My Agent Setup")
     st.success(
-        "**Pro form:** nickname → upload CV → confirm profile → **Start hunting**. "
-        "Listings are scraped for *your* profile only."
+        "**Any profession:** nickname → upload CV → edit Looking-for / titles → "
+        "**Start hunting**. Listings are scraped for *your* profile only."
     )
     mode = hunt_mode_label()
     if is_streamlit_cloud():
@@ -204,31 +171,14 @@ def render_my_agent_setup() -> None:
             f"· {restored.get('docs', 0)} document(s)."
         )
 
-    step = _wizard_step()
-    _render_step_indicator(step)
-
     if st.session_state.get("setup_hunt_msg"):
         st.success(st.session_state.pop("setup_hunt_msg"))
 
     p = get_profile(get_session_slug(), refresh=True)
 
-    if step == 1:
-        _render_step_nickname(persist_to_browser)
-    elif step == 2:
-        _render_step_upload(persist_to_browser)
-    elif step == 3:
-        _render_step_review(p, persist_to_browser)
-    elif step == 4:
-        _render_step_prefs(p, persist_to_browser)
-    else:
-        _render_step_hunt(persist_to_browser)
-
-
-def _render_step_nickname(persist_to_browser) -> None:
-    st.markdown("### Step 1 · Workspace nickname")
-    st.caption(
-        "No login. Nickname keeps your Excel/listings separate from other visitors."
-    )
+    # ----- Workspace -----
+    st.markdown("### Workspace (nickname)")
+    st.caption("No login. Nickname keeps your Excel/listings separate from other visitors.")
     active = get_session_slug()
     c1, c2 = st.columns([3, 1])
     nick = c1.text_input(
@@ -242,46 +192,18 @@ def _render_step_nickname(persist_to_browser) -> None:
         persist_to_browser(reason="switch")
         st.session_state.pop("_ujfa_ls_restored_shown", None)
         st.rerun()
-    st.caption(
-        f"Workspace: `{get_session_slug()}` · `data/workspaces/{get_session_slug()}/`"
-    )
-    try:
-        from agent.profile.workspace import list_ready_slugs, workbook_path
-        from agent.storage.excel_store import ExcelStore
+    st.caption(f"Your files: `data/workspaces/{get_session_slug()}/`")
 
-        ready = list_ready_slugs()
-        if ready:
-            bits = []
-            here = get_session_slug()
-            for slug in ready:
-                try:
-                    n = len(ExcelStore(workbook_path(slug)).load_all_opportunities())
-                except Exception:  # noqa: BLE001
-                    n = 0
-                mark = " ← you" if slug == here else ""
-                bits.append(f"`{slug}` ({n}){mark}")
-            st.info("Ready workspaces: " + " · ".join(bits))
-    except Exception:  # noqa: BLE001
-        pass
-    with st.expander("Other workspaces"):
-        rows = list_workspaces()
-        if rows:
-            st.dataframe(rows, width="stretch")
+    st.divider()
 
-    slug_ok = bool(slugify(get_session_slug()))
-    _nav_row(back=None, next_step=2, next_label="Continue to upload", next_disabled=not slug_ok)
-
-
-def _render_step_upload(persist_to_browser) -> None:
-    st.markdown("### Step 2 · Upload CV")
+    # ----- Documents -----
+    st.markdown("### Upload documents (autofills the form below)")
     st.caption(
         "Upload your **CV** (PDF/DOCX/TXT). We extract name, email, titles, skills. "
-        "Images are stored only (no OCR). Optional: LinkedIn / projects."
+        "Images are stored only (no OCR). Empty fields only are filled — edit anything after."
     )
     types = sorted({e.lstrip(".") for e in ALLOWED_EXT if e != ".json"})
     for cat, label, help_text in DOC_CATEGORIES:
-        if cat not in ("cv", "linkedin", "projects"):
-            continue
         with st.expander(
             f"{label}  (`documents/{cat}/`)",
             expanded=(cat == "cv"),
@@ -308,15 +230,13 @@ def _render_step_upload(persist_to_browser) -> None:
                         st.session_state["setup_last_fill"] = _format_fill_summary(sug)
                         st.session_state["setup_last_file"] = path.name
                         st.session_state["setup_last_confidence"] = sug.get("confidence") or {}
-                        st.session_state["setup_last_suggestions"] = sug
                     else:
                         st.session_state["setup_last_fill"] = (
                             result.get("note")
-                            or f"Saved `{path.name}`."
+                            or f"Saved `{path.name}` (this folder does not autofill — use CV / LinkedIn / Projects)."
                         )
                         st.session_state["setup_last_file"] = path.name
                     persist_to_browser(reason=f"upload_{cat}")
-                    _set_step(3)
                     st.rerun()
                 else:
                     st.error(result.get("error") or "upload failed")
@@ -345,6 +265,10 @@ def _render_step_upload(persist_to_browser) -> None:
             f"From `{st.session_state.get('setup_last_file', 'document')}` → "
             + st.session_state["setup_last_fill"]
         )
+    conf = st.session_state.get("setup_last_confidence") or {}
+    if conf:
+        st.markdown("**Parse confidence**")
+        _render_confidence_preview(conf)
 
     st.markdown("**Or import profile JSON**")
     json_up = st.file_uploader(
@@ -362,49 +286,29 @@ def _render_step_upload(persist_to_browser) -> None:
                 save_upload(json_up.name, json_up.getvalue(), category="cv")
                 import_profile_json(data, merge=True)
                 persist_to_browser(reason="import_json")
-                _set_step(3)
+                st.success("JSON imported — review fields below.")
                 st.rerun()
         except Exception as exc:  # noqa: BLE001
             st.error(str(exc))
 
-    has_cv = bool(list_category_files("cv")) or bool(st.session_state.get("setup_last_fill"))
-    _nav_row(
-        back=1,
-        next_step=3,
-        next_label="Continue to review",
-        next_disabled=False,
+    st.divider()
+
+    # Refresh after possible autofill
+    p = get_profile(get_session_slug(), refresh=True)
+
+    st.markdown("### Profile & search preferences")
+    st.caption(
+        "Hunting needs Looking-for **or** target titles (skills alone are not enough). "
+        "Edit anything, then Save or Start hunting."
     )
-    if not has_cv:
-        st.caption("You can continue without a CV and fill fields manually.")
 
-
-def _render_confidence_preview(confidence: dict) -> None:
-    if not confidence:
-        return
-    st.markdown("**Parse confidence**")
-    high = [k for k, v in confidence.items() if v == "high"]
-    med = [k for k, v in confidence.items() if v == "medium"]
-    low = [k for k, v in confidence.items() if v == "low"]
-    c1, c2, c3 = st.columns(3)
-    c1.success("High: " + (", ".join(high) if high else "—"))
-    c2.warning("Medium: " + (", ".join(med) if med else "—"))
-    c3.error("Low / empty: " + (", ".join(low) if low else "—"))
-    st.caption("Fix low-confidence fields below before hunting.")
-
-
-def _render_step_review(p: UserProfile, persist_to_browser) -> None:
-    st.markdown("### Step 3 · Review autofill")
-    st.caption("Confirm identity and Looking-for. Hunting needs Looking-for **or** target titles (skills alone are not enough).")
-    conf = st.session_state.get("setup_last_confidence") or {}
-    _render_confidence_preview(conf)
-
-    with st.form("wizard_review_identity"):
+    with st.form("agent_setup_all"):
         st.markdown("**Identity**")
         a1, a2 = st.columns(2)
-        name = a1.text_input("Full name", p.name)
-        email = a2.text_input("Email", p.email)
-        phone = a1.text_input("Phone", p.phone)
-        location = a2.text_input("Location", p.location)
+        name = a1.text_input("Full name", p.name, placeholder="e.g. Your Full Name")
+        email = a2.text_input("Email", p.email, placeholder="e.g. you@email.com")
+        phone = a1.text_input("Phone", p.phone, placeholder="e.g. +92 300 1234567")
+        location = a2.text_input("Location", p.location, placeholder="e.g. Karachi, Pakistan")
         linkedin = a1.text_input("LinkedIn", p.linkedin)
         github = a2.text_input("GitHub", p.github)
         headline = st.text_input("Headline", p.headline)
@@ -412,55 +316,46 @@ def _render_step_review(p: UserProfile, persist_to_browser) -> None:
         portfolio = st.text_input("Portfolio / website", p.portfolio)
 
         st.markdown("**Looking for**")
-        looking = st.text_area("Looking for", p.looking_for, height=90)
+        looking = st.text_area(
+            "Looking for",
+            p.looking_for,
+            height=90,
+            placeholder="e.g. React OR Next.js   or   Staff Nurse UAE",
+        )
         if is_essay_looking_for(p.looking_for):
             st.caption("⚠ Looking-for reads like a bio — Save will shorten it to a search query.")
-        titles = st.text_input("Target job titles (comma-separated)", ", ".join(p.target_titles))
+        titles = st.text_input(
+            "Target job titles (comma-separated)",
+            ", ".join(p.target_titles),
+        )
         skills = st.text_area("Skills / keywords", ", ".join(p.skills), height=80)
         keywords = st.text_input("Extra keywords", ", ".join(p.keywords))
-        submitted = st.form_submit_button("Save & continue to prefs", type="primary")
-
-    if submitted:
-        p.name = name.strip()
-        p.email = email.strip()
-        p.phone = phone.strip()
-        p.location = location.strip()
-        p.linkedin = linkedin.strip()
-        p.github = github.strip()
-        p.headline = headline.strip()
-        p.industry = industry.strip()
-        p.portfolio = portfolio.strip()
-        p.looking_for = looking.strip()
-        p.target_titles = _split_list(titles)
-        p.skills = _split_list(skills)
-        p.keywords = _split_list(keywords)
-        moved = _maybe_auto_nickname_from_name(p.name)
-        if moved:
-            st.session_state["setup_auto_nick"] = moved
-        prepare_profile_for_hunt(p)
-        save_profile(p, slug=get_session_slug())
-        persist_to_browser(reason="wizard_review")
-        _set_step(4)
-        st.rerun()
-
-    _nav_row(back=2, next_step=4, next_label="Skip to prefs")
-
-
-def _render_step_prefs(p: UserProfile, persist_to_browser) -> None:
-    st.markdown("### Step 4 · Search preferences")
-    ready = profile_is_ready(p)
-    if ready:
-        st.info(
-            f"Ready to hunt: **{p.looking_for or ', '.join(p.target_titles[:3])}**"
-        )
-    else:
-        st.warning(
-            "Not ready — add Looking-for **or** at least one target title "
-            "(skills alone do not unlock hunting)."
-        )
-
-    with st.form("wizard_prefs"):
         exclude_kw = st.text_input("Exclude keywords", ", ".join(p.exclude_keywords))
+
+        st.markdown("**Job experience level**")
+        _level_options = [LEVEL_LABELS[k] for k in VALID_LEVELS]
+        _label_to_id = {LEVEL_LABELS[k]: k for k in VALID_LEVELS}
+        _default_labels = [
+            LEVEL_LABELS[k]
+            for k in normalize_levels(p.experience_levels)
+            if k in LEVEL_LABELS
+        ]
+        exp_labels = st.multiselect(
+            "Experience levels to hunt",
+            options=_level_options,
+            default=_default_labels,
+            help=(
+                "Leave empty = all levels. "
+                "Pick Entry so senior/director roles are dropped. "
+                "You can select more than one."
+            ),
+        )
+        st.caption(
+            "Example: Entry level only → Junior / Graduate / Intern titles kept; "
+            "Senior / Lead / Manager / Director titles dropped."
+        )
+
+        st.markdown("**Work mode & markets**")
         modes = st.multiselect(
             "Work modes",
             ["remote", "hybrid", "onsite"],
@@ -489,41 +384,119 @@ def _render_step_prefs(p: UserProfile, persist_to_browser) -> None:
             st.warning("Visa filter ON — most listings without sponsorship wording will drop.")
         reloc = st.checkbox("Open to relocation", p.allow_relocation)
         markets = st.text_area("Target markets", ", ".join(p.markets), height=70)
-        exclude = st.text_input("Exclude markets", ", ".join(p.exclude_markets) or "India")
-        submitted = st.form_submit_button("Save prefs & continue", type="primary")
+        exclude = st.text_input(
+            "Exclude markets",
+            ", ".join(p.exclude_markets) or "India",
+        )
 
-    if submitted:
+        c_save, c_hunt = st.columns(2)
+        submitted = c_save.form_submit_button("Save profile only")
+        submitted_hunt = c_hunt.form_submit_button("Start hunting", type="primary")
+
+    if submitted or submitted_hunt:
+        p.name = name.strip()
+        p.email = email.strip()
+        p.phone = phone.strip()
+        p.location = location.strip()
+        p.headline = headline.strip()
+        p.industry = industry.strip()
+        p.linkedin = linkedin.strip()
+        p.github = github.strip()
+        p.portfolio = portfolio.strip()
+        p.looking_for = looking.strip()
+        p.target_titles = _split_list(titles)
+        p.skills = _split_list(skills)
+        p.keywords = _split_list(keywords)
         p.exclude_keywords = _split_list(exclude_kw)
+        p.experience_levels = normalize_levels(
+            [_label_to_id[x] for x in (exp_labels or []) if x in _label_to_id]
+        )
         p.work_modes = modes or ["remote"]
         p.mobility = mobility
         p.require_visa_sponsorship = bool(visa)
         p.allow_relocation = bool(reloc)
         p.markets = _split_list(markets)
         p.exclude_markets = _split_list(exclude) or ["India"]
-        prepare_profile_for_hunt(p)
-        save_profile(p, slug=get_session_slug())
-        persist_to_browser(reason="wizard_prefs")
-        _set_step(5)
-        st.rerun()
 
-    _nav_row(back=3, next_step=5, next_label="Continue to hunt", next_disabled=not profile_is_ready(p))
+        moved = _maybe_auto_nickname_from_name(p.name)
+        if moved:
+            st.session_state["setup_auto_nick"] = moved
+        slug = get_session_slug()
 
+        if submitted_hunt:
+            if not profile_is_ready(p):
+                prepare_profile_for_hunt(p)
+                save_profile(p, slug=slug)
+                persist_to_browser(reason="save_not_ready")
+                st.session_state["setup_hunt_msg"] = (
+                    "Saved, but hunting needs Looking-for **or** target titles "
+                    "(skills alone are not enough)."
+                )
+                st.rerun()
+            outcome = _hunt_with_progress(p)
+            persist_to_browser(reason="save_and_hunt")
+            st.session_state.pop("setup_last_fill", None)
+            disc = outcome.get("discovery") or {}
+            norm = outcome.get("normalize") or {}
+            added = int(disc.get("added") or 0)
+            kept = int(disc.get("kept") or 0)
+            msg = (
+                f"Saved **`{outcome.get('slug') or slug}`**. "
+                f"Hunt: **+{added} new** (kept {kept})."
+            )
+            if disc.get("busy") or disc.get("error"):
+                st.session_state["setup_hunt_msg"] = disc.get("error") or "Hunt busy"
+            elif disc.get("skipped"):
+                st.session_state["setup_hunt_msg"] = f"Skipped: {disc.get('reason')}"
+            else:
+                if norm.get("looking_for_normalized"):
+                    msg += f" Looking-for → `{norm.get('looking_for_after')}`."
+                if disc.get("reason") and added == 0:
+                    msg += f" {disc['reason']}"
+                st.session_state["setup_hunt_msg"] = msg
+                st.session_state["overview_banner"] = (
+                    f"**{added} new** for you this hunt (kept {kept}). Review rows below."
+                )
+                st.session_state["dashboard_page"] = "Overview"
+            st.rerun()
+        else:
+            norm = prepare_profile_for_hunt(p)
+            save_profile(p, slug=slug)
+            persist_to_browser(reason="save_form")
+            st.session_state.pop("setup_last_fill", None)
+            note = "Saved to server + browser localStorage."
+            if norm.get("looking_for_normalized"):
+                note += f" Looking-for → `{norm.get('looking_for_after')}`."
+            st.session_state["setup_hunt_msg"] = note + " Click **Start hunting** when ready."
+            st.rerun()
 
-def _render_step_hunt(persist_to_browser) -> None:
-    from agent.dashboard.discover import hunt_mode_label
+    st.download_button(
+        "Export profile JSON",
+        data=json.dumps(export_profile_json(get_session_slug()), indent=2),
+        file_name=f"profile_{get_session_slug()}.json",
+        mime="application/json",
+        key="setup_export_json",
+    )
 
-    st.markdown("### Step 5 · Start hunting")
+    st.divider()
+
+    # ----- Ready / metrics / hunt -----
+    st.markdown("### Start hunting")
     p = get_profile(get_session_slug(), refresh=True)
     ready = profile_is_ready(p)
     st.caption(f"Mode: **{hunt_mode_label()}**")
-
     if ready:
+        levels = normalize_levels(p.experience_levels)
+        level_txt = (
+            ", ".join(LEVEL_LABELS.get(x, x) for x in levels) if levels else "All levels"
+        )
         st.info(
             f"Looking for: **{p.looking_for or ', '.join(p.target_titles[:3])}** · "
+            f"Level: **{level_txt}** · "
             f"Modes: {', '.join(p.work_modes)} · Markets: {', '.join(p.markets[:5]) or '—'}"
         )
     else:
-        st.warning("Fill Looking-for or titles (steps 3–4), then return here.")
+        st.warning("Upload a CV (or fill Looking-for / titles), then **Start hunting**.")
 
     store = session_store()
     store.ensure_workbook()
@@ -534,53 +507,33 @@ def _render_step_hunt(persist_to_browser) -> None:
     m[2].metric("Jobs", stats.get("jobs", 0))
     m[3].metric("Clients", stats.get("clients", 0))
 
-    b1, b2, b3 = st.columns(3)
+    b1, b2 = st.columns(2)
     if b1.button("Preview search packs"):
         from agent.profile.packs import packs_from_profile
 
         packs = packs_from_profile(p)
-        st.json(
-            [{"id": x.id, "label": x.label, "query": x.freehire_q} for x in packs]
-        )
-    if b2.button("Save profile only", key="wiz_save_only"):
-        prepare_profile_for_hunt(p)
-        save_profile(p, slug=get_session_slug())
-        persist_to_browser(reason="save_only")
-        st.success("Saved.")
-    if b3.button("Start hunting", type="primary", disabled=not ready, key="setup_hunt_btn"):
+        st.json([{"id": x.id, "label": x.label, "query": x.freehire_q} for x in packs])
+    if b2.button("Start hunting", type="primary", disabled=not ready, key="setup_hunt_btn"):
         outcome = _hunt_with_progress(p)
         persist_to_browser(reason="hunt_now")
         disc = outcome.get("discovery") or {}
-        norm = outcome.get("normalize") or {}
         added = int(disc.get("added") or 0)
         kept = int(disc.get("kept") or 0)
-        msg = (
-            f"Saved **`{outcome.get('slug') or get_session_slug()}`**. "
-            f"Hunt: **+{added} new** (kept {kept})."
-        )
         if disc.get("busy") or disc.get("error"):
             st.error(disc.get("error") or "Hunt busy")
         elif disc.get("skipped"):
             st.warning(f"Skipped: {disc.get('reason')}")
         else:
-            if norm.get("looking_for_normalized"):
-                msg += f" Looking-for → `{norm.get('looking_for_after')}`."
-            if disc.get("reason") and added == 0:
-                st.warning(disc["reason"])
-            _go_overview_after_hunt(added, kept, msg)
+            st.session_state["setup_hunt_msg"] = (
+                f"Done for **`{get_session_slug()}`**: +{added} new (kept {kept})."
+            )
+            st.session_state["overview_banner"] = (
+                f"**{added} new** for you this hunt (kept {kept}). Review rows below."
+            )
+            st.session_state["dashboard_page"] = "Overview"
             st.rerun()
 
-    st.download_button(
-        "Export profile JSON",
-        data=json.dumps(export_profile_json(get_session_slug()), indent=2),
-        file_name=f"profile_{get_session_slug()}.json",
-        mime="application/json",
-        key="setup_export_json",
-    )
-    _nav_row(back=4, next_step=None)
 
-
-# Back-compat aliases
 def render_home() -> None:
     render_my_agent_setup()
 

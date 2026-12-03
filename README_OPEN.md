@@ -2,15 +2,14 @@
 
 Any profession. No auth. Each visitor picks a **nickname**, uploads a CV, confirms Looking-for / titles, presses **Start hunting**, and gets listings for **their** profile — no code changes per customer.
 
-## User journey (pro form wizard)
+## User journey (single setup page)
 
 1. Open the dashboard  
-2. **My Agent Setup** — five gated steps:
-   1. **Nickname** — workspace slug (or leave `default`; CV name can auto-switch)
-   2. **Upload CV** — PDF/DOCX/TXT (images store-only; **no OCR** in v1)
-   3. **Review autofill** — confidence badges (high/medium/low); edit identity + Looking-for
-   4. **Search prefs** — markets, work modes, visa/relocation, excludes
-   5. **Start hunting** — staged progress (queued → sources → Excel)
+2. **My Agent Setup** (one page — no steps/tabs):
+   - **Nickname** — workspace slug (or leave `default`; CV name can auto-switch)
+   - **Upload CV** — PDF/DOCX/TXT (images store-only; **no OCR** in v1); optional LinkedIn/projects
+   - **Profile form** — identity, Looking-for, titles, skills, markets, work modes, visa
+   - **Start hunting** — staged progress (queued → sources → Excel)
 3. After a successful hunt you land on **Overview** with an “N new for you” banner  
 4. Rows live in `data/workspaces/<nickname>/opportunities.xlsx`
 
@@ -47,7 +46,7 @@ Set `UJFA_LLM_EXTRACT=1` and `OPENAI_API_KEY` (or `UJFA_OPENAI_API_KEY`) to fill
 | Requirements | `requirements-streamlit.txt` |
 
 1. Deploy / reboot app  
-2. Open URL → My Agent Setup wizard → upload CV → confirm → **Start hunting**  
+2. Open URL → My Agent Setup → upload CV → fill Looking-for → **Start hunting**  
 3. Wait for status stages → Overview should show non-zero rows (or empty-state guidance)  
 4. Second browser / nickname = separate Excel (session-scoped)
 
@@ -86,8 +85,8 @@ Clean empty start:
 ### Smoke checklist
 
 1. Clean / empty workspace  
-2. My Agent Setup → nickname → upload sample CV  
-3. Review autofill (check confidence) → prefs → **Start hunting**  
+2. My Agent Setup → nickname → upload sample CV → check autofill/confidence  
+3. Confirm Looking-for / titles → **Start hunting**  
 4. Overview shows ≥1 row (or clear empty-state if boards empty)  
 5. Row action → Apply Assist → prepare packet → Mark applied / Skip  
 6. Source Performance shows sheet and/or source aggregates  
