@@ -127,11 +127,32 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, default=str))
         return 0 if result else 1
     if args.cmd == "start":
-        # Foreground loop (used by start_agent.bat / detached spawn)
-        AgentRunner().loop()
+        # Keep running until user Stop clears ``continuous``.
+        # If the loop crashes or exits mid-hunt, respawn automatically.
+        import time as _time
+
+        from agent.scheduler.runner import want_continuous
+
+        while True:
+            try:
+                AgentRunner().loop()
+            except Exception as exc:  # noqa: BLE001
+                print(f"agent loop crashed: {exc}", file=sys.stderr)
+            ctrl = load_control()
+            if str(ctrl.get("command") or "") == "stop" and not want_continuous():
+                break
+            if not want_continuous():
+                break
+            # Continuous still armed — brief pause then hunt again
+            set_control("run", continuous=True, focus_slug=ctrl.get("focus_slug") or "")
+            print("continuous hunt: respawning loop in 3s…", file=sys.stderr)
+            _time.sleep(3)
         return 0
     if args.cmd == "stop":
-        print(json.dumps(request_stop_agent(force=True), indent=2))
+        from agent.scheduler.runner import disarm_continuous_hunt
+
+        disarm_continuous_hunt()
+        print(json.dumps(request_stop_agent(force=True, clear_continuous=True), indent=2))
         return 0
     if args.cmd == "pause":
         set_control("pause")

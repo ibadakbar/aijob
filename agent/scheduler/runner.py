@@ -95,6 +95,8 @@ def live_status() -> dict[str, Any]:
         "alive": alive,
         "pid": pid if alive else None,
         "control": cmd,
+        "continuous": bool(control.get("continuous")),
+        "focus_slug": str(control.get("focus_slug") or ""),
         "state_file": state.get("status"),
         "last_runs": state.get("last_runs") or {},
     }
@@ -117,13 +119,28 @@ def _agent_code_mtime() -> float:
 def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
     """Spawn detached background worker.
 
-    Restarts if ``force_restart`` or agent code is newer than process start
-    (so profile filters / universal gates actually load).
+    While ``continuous`` is armed (user Start, no Stop yet), never kill the
+    process for stale code — only ``force_restart=True`` or Stop may end it.
     """
     ROOT.joinpath("logs").mkdir(parents=True, exist_ok=True)
     did_restart = False
     if is_agent_alive():
         state = load_state()
+        # Continuous mode: leave the running agent alone (user must not re-Start forever)
+        if want_continuous() and not force_restart:
+            cur = load_control()
+            if str(cur.get("command") or "") in ("stop", "pause"):
+                set_control("run_now", continuous=True, focus_slug=cur.get("focus_slug") or "")
+            else:
+                set_control("run_now")
+            state["status"] = "running"
+            save_state(state)
+            return {
+                "ok": True,
+                "already_running": True,
+                "pid": read_pid(),
+                "continuous": True,
+            }
         started = str(state.get("started_at") or "")
         code_mtime = _agent_code_mtime()
         stale = False
@@ -135,17 +152,28 @@ def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
                 stale = True
         else:
             stale = True
-        if force_restart or stale:
+        # Never auto-kill for stale code when user wants continuous hunting
+        if force_restart or (stale and not want_continuous()):
             did_restart = True
-            request_stop_agent(force=True)
+            cont = want_continuous()
+            focus = focus_hunt_slug()
+            request_stop_agent(force=True, clear_continuous=False)
             time.sleep(1.2)
+            if cont:
+                set_control("run", continuous=True, focus_slug=focus)
         else:
-            set_control("run")
+            set_control("run_now")
             state["status"] = "running"
             save_state(state)
             return {"ok": True, "already_running": True, "pid": read_pid()}
 
-    set_control("run")
+    # Keep continuous/focus if already armed
+    cur = load_control()
+    set_control(
+        "run",
+        continuous=bool(cur.get("continuous")),
+        focus_slug=cur.get("focus_slug") or "",
+    )
     py = sys.executable
     venv_py = ROOT / ".venv" / "Scripts" / "python.exe"
     if venv_py.is_file():
@@ -192,9 +220,25 @@ def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
     }
 
 
-def request_stop_agent(*, force: bool = False) -> dict[str, Any]:
-    """Signal stop; optionally force-kill after grace period."""
-    set_control("stop")
+def request_stop_agent(
+    *,
+    force: bool = False,
+    clear_continuous: bool = True,
+) -> dict[str, Any]:
+    """Signal stop; optionally force-kill after grace period.
+
+    ``clear_continuous=False`` keeps the continuous flag (internal restart only).
+    UI Stop must use ``clear_continuous=True`` (default).
+    """
+    cur = load_control()
+    if clear_continuous:
+        set_control("stop", continuous=False, focus_slug=cur.get("focus_slug") or "")
+    else:
+        set_control(
+            "stop",
+            continuous=bool(cur.get("continuous")),
+            focus_slug=cur.get("focus_slug") or "",
+        )
     pid = read_pid()
     if not pid_is_alive(pid):
         state = load_state()
@@ -261,18 +305,55 @@ def load_yaml_config() -> dict[str, Any]:
 def load_control() -> dict[str, Any]:
     if CONTROL_PATH.is_file():
         try:
-            return json.loads(CONTROL_PATH.read_text(encoding="utf-8"))
+            data = json.loads(CONTROL_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
         except json.JSONDecodeError:
             pass
-    return {"command": "run", "updated": None}
+    return {"command": "run", "updated": None, "continuous": False, "focus_slug": ""}
 
 
-def set_control(command: str) -> None:
+def save_control(data: dict[str, Any]) -> None:
     CONTROL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONTROL_PATH.write_text(
-        json.dumps({"command": command, "updated": datetime.now().isoformat()}, indent=2),
-        encoding="utf-8",
+    payload = dict(data)
+    payload["updated"] = datetime.now().isoformat()
+    CONTROL_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def set_control(command: str, **extra: Any) -> None:
+    """Update control command; preserves continuous/focus_slug unless overridden."""
+    cur = load_control()
+    cur["command"] = command
+    for k, v in extra.items():
+        cur[k] = v
+    save_control(cur)
+
+
+def want_continuous() -> bool:
+    """True while user has pressed Start and not yet Stop."""
+    ctrl = load_control()
+    return bool(ctrl.get("continuous")) and str(ctrl.get("command") or "") != "stop"
+
+
+def focus_hunt_slug() -> str:
+    """Nickname the continuous agent should hunt (empty = active only)."""
+    return str(load_control().get("focus_slug") or "").strip()
+
+
+def arm_continuous_hunt(*, slug: str) -> None:
+    """Mark hunt as continuous for this nickname until Stop."""
+    from agent.profile.workspace import slugify
+
+    set_control(
+        "run_now",
+        continuous=True,
+        focus_slug=slugify(slug),
     )
+
+
+def disarm_continuous_hunt() -> None:
+    """User pressed Stop — do not respawn."""
+    set_control("stop", continuous=False)
 
 
 def load_state() -> dict[str, Any]:
@@ -347,17 +428,23 @@ class AgentRunner:
         return profile, plan_engines(profile)
 
     def _ready_hunt_slugs(self) -> list[str]:
-        """Every workspace with Looking-for/titles — multi-user hosting."""
-        try:
-            from agent.profile.workspace import get_active_slug, list_ready_slugs
+        """Workspaces to hunt this cycle.
 
+        Continuous Start pins to ``focus_slug`` so the agent keeps searching
+        *your* profile instead of rotating every smoke/test workspace.
+        """
+        try:
+            from agent.profile.workspace import get_active_slug, list_ready_slugs, slugify
+
+            focus = focus_hunt_slug()
+            if focus:
+                return [slugify(focus)]
             ready = list_ready_slugs()
             active = get_active_slug()
-            # Prefer active first, then the rest (stable order)
-            ordered = ([active] if active in ready else []) + [
-                s for s in ready if s != active
-            ]
-            return ordered or ([active] if active else ["default"])
+            # Default: active nickname only (not every workspace on disk)
+            if active:
+                return [active]
+            return ready[:1] or ["default"]
         except Exception:  # noqa: BLE001
             return ["default"]
 

@@ -220,25 +220,43 @@ def start_continuous_hunt(
 ) -> dict[str, Any]:
     """Start agent loop that keeps searching with rotating methods until Stop.
 
-    Local/VPS: spawns detached BG worker (Freehire, JobSpy, dorks, visa/ATS, …)
-    and kicks an immediate cycle. Cloud: one inline pass only (no 24/7 process).
+    Local/VPS: arms continuous flag for this nickname, spawns/keeps BG worker,
+    optional immediate first pass. Never auto-clears until Stop.
+    Cloud: one inline pass only (no 24/7 process).
     """
     from agent.profile.workspace import get_active_slug, slugify
-    from agent.scheduler.runner import is_agent_alive, set_control, start_agent_process
+    from agent.scheduler.runner import (
+        arm_continuous_hunt,
+        is_agent_alive,
+        start_agent_process,
+    )
 
     target = slugify(slug or get_active_slug())
     cloud = is_streamlit_cloud()
+    already = False if cloud else is_agent_alive()
     start: dict[str, Any] = {"ok": False, "skipped": True, "reason": "cloud"}
     if not cloud:
         try:
+            arm_continuous_hunt(slug=target)
             start = start_agent_process(force_restart=False)
-            set_control("run_now")
+            already = already or bool(start.get("already_running"))
         except Exception as exc:  # noqa: BLE001
             start = {"ok": False, "error": str(exc)}
 
     discovery: dict[str, Any] = {"ok": True, "skipped": True, "reason": "no_first_pass"}
-    if first_pass:
+    # If agent already running, skip another long inline pass — just keep looping
+    do_first = first_pass and not already
+    if do_first:
         discovery = run_inline_discovery(engine="jobs", slug=target, progress=progress)
+    elif already:
+        discovery = {
+            "ok": True,
+            "slug": target,
+            "added": 0,
+            "kept": 0,
+            "skipped": True,
+            "reason": "already_running_continuous",
+        }
 
     return {
         "slug": target,
@@ -247,18 +265,24 @@ def start_continuous_hunt(
         "agent_alive": False if cloud else is_agent_alive(),
         "cloud": cloud,
         "continuous": not cloud,
+        "already_running": already,
         "mode": hunt_mode_label(),
     }
 
 
 def stop_continuous_hunt() -> dict[str, Any]:
-    """Stop the background search loop."""
-    from agent.scheduler.runner import is_agent_alive, request_stop_agent
+    """Stop the background search loop (only way continuous hunt ends)."""
+    from agent.scheduler.runner import (
+        disarm_continuous_hunt,
+        is_agent_alive,
+        request_stop_agent,
+    )
 
     if is_streamlit_cloud():
         return {"ok": True, "stopped": True, "cloud": True, "note": "Cloud has no BG loop"}
     try:
-        result = request_stop_agent(force=True)
+        disarm_continuous_hunt()
+        result = request_stop_agent(force=True, clear_continuous=True)
         return {**result, "ok": True, "cloud": False, "agent_alive": is_agent_alive()}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc), "cloud": False}

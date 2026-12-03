@@ -79,26 +79,33 @@ def _hunt_with_progress(p: UserProfile) -> dict:
         disc = outcome.get("discovery") or {}
         continuous = bool(outcome.get("continuous"))
         alive = bool(outcome.get("agent_alive"))
+        already = bool(outcome.get("already_running") or (outcome.get("start") or {}).get("already_running"))
         if disc.get("busy") or disc.get("error"):
             status.update(label=f"Hunt blocked: {disc.get('error') or 'busy'}", state="error")
-        elif disc.get("skipped") and not continuous:
+        elif disc.get("skipped") and not continuous and disc.get("reason") != "already_running_continuous":
             status.update(label=f"Skipped — {disc.get('reason')}", state="error")
         else:
             added = int(disc.get("added") or 0)
             kept = int(disc.get("kept") or 0)
-            if continuous and alive:
-                status.update(
-                    label=f"Agent RUNNING · first pass +{added} (kept {kept}) · keeps searching until Stop",
-                    state="complete",
-                )
+            if continuous and (alive or already):
+                if already and disc.get("reason") == "already_running_continuous":
+                    status.update(
+                        label="Already RUNNING — keeps searching your profile until Stop",
+                        state="complete",
+                    )
+                else:
+                    status.update(
+                        label=f"Agent RUNNING · first pass +{added} (kept {kept}) · until Stop",
+                        state="complete",
+                    )
             elif continuous:
                 status.update(
-                    label=f"Start requested · first pass +{added} · check sidebar if agent is ON",
+                    label=f"Start requested · +{added} · check sidebar Agent ON",
                     state="complete",
                 )
             else:
                 status.update(
-                    label=f"Cloud one-shot · +{added} (kept {kept}) — no 24/7 loop on Cloud",
+                    label=f"Cloud one-shot · +{added} (kept {kept})",
                     state="complete",
                 )
         st.write("Stages:", " → ".join(stages) or "—")

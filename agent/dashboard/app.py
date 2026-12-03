@@ -342,19 +342,28 @@ def _run_start_continuous() -> None:
         if disc.get("busy") or disc.get("error"):
             status.update(label=disc.get("error") or "busy", state="error")
             st.error(disc.get("error") or "Hunt locked")
-        elif out.get("continuous") and out.get("agent_alive"):
-            status.update(
-                label=f"RUNNING · first pass +{added} (kept {kept})",
-                state="complete",
-            )
-            st.session_state["overview_banner"] = (
-                f"**{added} new** on first pass. Agent keeps searching until Stop."
-            )
-            st.session_state["dashboard_page"] = "Overview"
-            st.success(
-                f"Agent ON (pid {(out.get('start') or {}).get('pid')}) · "
-                f"+{added} · `{out.get('slug')}`"
-            )
+        elif out.get("continuous") and (
+            out.get("agent_alive") or out.get("already_running")
+        ):
+            if disc.get("reason") == "already_running_continuous":
+                status.update(label="Already RUNNING until Stop", state="complete")
+                st.success(
+                    f"Agent already ON (pid {(out.get('start') or {}).get('pid')}) — "
+                    "no need to Start again. Press Stop only when you want it to end."
+                )
+            else:
+                status.update(
+                    label=f"RUNNING · first pass +{added} (kept {kept})",
+                    state="complete",
+                )
+                st.session_state["overview_banner"] = (
+                    f"**{added} new** on first pass. Agent keeps searching until Stop."
+                )
+                st.session_state["dashboard_page"] = "Overview"
+                st.success(
+                    f"Agent ON (pid {(out.get('start') or {}).get('pid')}) · "
+                    f"+{added} · `{out.get('slug')}` · leave it until Stop"
+                )
         elif disc.get("skipped") or (added == 0 and kept == 0 and not out.get("continuous")):
             reason = disc.get("reason") or empty_hunt_guidance(
                 visa_on=bool(disc.get("visa_on", _visa_banner)),
