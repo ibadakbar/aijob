@@ -1,25 +1,39 @@
 # Universal Job Finder — open site (no login)
 
-Any profession. No auth. Each visitor picks a **nickname**, uploads a CV, fills titles/keywords, presses **Start hunting**, and gets listings for **their** profile — no code changes per customer.
+Any profession. No auth. Each visitor picks a **nickname**, uploads a CV, confirms Looking-for / titles, presses **Start hunting**, and gets listings for **their** profile — no code changes per customer.
 
-## User journey
+## User journey (pro form wizard)
 
 1. Open the dashboard  
-2. **My Agent Setup** → nickname (or leave `default`; CV name auto-switches)  
-3. Upload **CV** → review Looking-for / titles / skills / markets  
-4. Click **Start hunting** (wait 30–90s)  
-5. Open **Overview** — rows in `data/workspaces/<nickname>/opportunities.xlsx`
+2. **My Agent Setup** — five gated steps:
+   1. **Nickname** — workspace slug (or leave `default`; CV name can auto-switch)
+   2. **Upload CV** — PDF/DOCX/TXT (images store-only; **no OCR** in v1)
+   3. **Review autofill** — confidence badges (high/medium/low); edit identity + Looking-for
+   4. **Search prefs** — markets, work modes, visa/relocation, excludes
+   5. **Start hunting** — staged progress (queued → sources → Excel)
+3. After a successful hunt you land on **Overview** with an “N new for you” banner  
+4. Rows live in `data/workspaces/<nickname>/opportunities.xlsx`
+
+### Readiness rule (important)
+
+Hunting unlocks only when **Looking-for** *or* **target titles** are set.  
+**Skills alone are not enough** (aligned with `profile_is_ready`).
 
 ### What Start hunting does
 
 - Normalizes long CV bios into a short job-board query (`Role A OR Role B`)
 - Saves profile + docs (server + browser localStorage)
-- Runs **inline discovery** for *this* nickname only (session-safe for many users)
+- Runs **inline discovery** for *this* nickname only (session-safe; per-workspace hunt lock)
 - On VPS/local, also kicks the optional 24/7 background agent
+- Surfaces hunt mode: **Cloud one-shot** vs **BG agent live** vs **Inline (BG off)**
 
 ### Visa checkbox
 
 Leave **Require visa sponsorship** **OFF** unless you only want listings that literally say sponsorship / worldwide hire. ON often means near-zero for junior / NGO / non-tech roles.
+
+### Optional LLM CV enrich
+
+Set `UJFA_LLM_EXTRACT=1` and `OPENAI_API_KEY` (or `UJFA_OPENAI_API_KEY`) to fill only empty/low-confidence fields after heuristic parse. Never invents employers/dates. Optional model: `UJFA_LLM_MODEL` (default `gpt-4o-mini`).
 
 ---
 
@@ -33,8 +47,8 @@ Leave **Require visa sponsorship** **OFF** unless you only want listings that li
 | Requirements | `requirements-streamlit.txt` |
 
 1. Deploy / reboot app  
-2. Open URL → My Agent Setup → upload CV → **Start hunting**  
-3. Wait for spinner → Overview should show non-zero rows  
+2. Open URL → My Agent Setup wizard → upload CV → confirm → **Start hunting**  
+3. Wait for status stages → Overview should show non-zero rows (or empty-state guidance)  
 4. Second browser / nickname = separate Excel (session-scoped)
 
 **Limits:** no 24/7 background scrape; Cloud reboots wipe server disk (localStorage restores profile/docs); JobSpy may be slow — Freehire still yields.
@@ -69,11 +83,23 @@ Clean empty start:
 .venv\Scripts\python.exe tools\reset_agent_clean.py
 ```
 
+### Smoke checklist
+
+1. Clean / empty workspace  
+2. My Agent Setup → nickname → upload sample CV  
+3. Review autofill (check confidence) → prefs → **Start hunting**  
+4. Overview shows ≥1 row (or clear empty-state if boards empty)  
+5. Row action → Apply Assist → prepare packet → Mark applied / Skip  
+6. Source Performance shows sheet and/or source aggregates  
+7. Clean wipe resets to empty `default`
+
 ---
 
 ## Notes
 
-- Hunting uses Looking-for / titles / skills / markets — not the PDF bytes.  
+- Hunting uses Looking-for / titles / skills / markets — not the PDF bytes after extract.  
 - Workspaces: `data/workspaces/<slug>/` (session-scoped in the UI).  
 - Repo `documents/`, `cv/`, `cover_letters/` stay empty templates for hosting.  
-- Template JSON: [`data/profile_template.json`](data/profile_template.json)
+- Template JSON: [`data/profile_template.json`](data/profile_template.json)  
+- Claude `/setup` → `/scrape` (markdown + `seen_jobs.json`) is **unchanged** and separate from this Excel agent path.  
+- Non-goals: login/auth, Next.js rebuild, Bun Danish portal CLIs in the dashboard, merging `seen_jobs.json` with Excel.

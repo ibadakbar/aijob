@@ -1,4 +1,4 @@
-"""Streamlit dashboard — reads Excel; does not run the agent loop."""
+"""Streamlit dashboard — Excel opportunities + inline/BG hunt + Apply Assist."""
 
 from __future__ import annotations
 
@@ -225,6 +225,15 @@ def sort_newest_found(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
     )
 
 
+def sort_fit_then_fresh(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
+    """Fit/score first, then freshness — default Overview ranking."""
+    return sorted(
+        rows,
+        key=lambda r: (float(r.opportunity_score or 0), _found_at_sort_key(r)),
+        reverse=True,
+    )
+
+
 def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
     data = []
     for r in sort_newest_found(rows):
@@ -267,78 +276,109 @@ try:
     _prof_banner = get_profile(_session_slug, refresh=True)
     _looking_banner = (_prof_banner.looking_for or "")[:80] or "(no Looking-for yet)"
     _name_banner = (_prof_banner.name or "").strip() or "(no name)"
+    _visa_banner = bool(getattr(_prof_banner, "require_visa_sponsorship", False))
 except Exception:  # noqa: BLE001
     _looking_banner = "—"
     _name_banner = "—"
+    _visa_banner = False
 
 st.caption(
     f"Open site · no login · your workspace `{_session_slug}` · {_name_banner} · "
     "any profession · Looking-for / titles drive the hunt · Excel-only"
 )
 
-from agent.dashboard.discover import is_streamlit_cloud, run_inline_discovery
+from agent.dashboard.discover import (  # noqa: E402
+    empty_hunt_guidance,
+    hunt_mode_label,
+    is_streamlit_cloud,
+    run_inline_discovery,
+)
 
 _agent_live = live_status()
 _cloud = is_streamlit_cloud()
+_mode_label = hunt_mode_label()
 if _cloud:
     st.info(
-        "**Streamlit Cloud:** click **Start hunting** on My Agent Setup "
-        "(or **Find jobs now** here). Search runs inside this page — "
-        "Community Cloud cannot keep a 24/7 background agent."
+        f"**{_mode_label}:** **Start hunting** on My Agent Setup or **Find jobs now**. "
+        "Search runs inside this page — no 24/7 background agent on Community Cloud."
     )
 elif not _agent_live.get("alive"):
     st.warning(
-        "Background agent stopped (optional on VPS). "
+        f"**{_mode_label}.** Background agent optional on VPS. "
         "**Start hunting** / **Find jobs now** still work inline."
     )
 else:
     st.success(
-        f"Background agent running (pid {_agent_live.get('pid')}) · your workspace "
+        f"**{_mode_label}** (pid {_agent_live.get('pid')}) · workspace "
         f"`{_session_slug}` · Looking-for: {_looking_banner}"
     )
 
-if st.button("Find jobs now", type="primary", key="banner_find_jobs"):
-    with st.spinner("Searching boards for your Looking-for… 30–90s"):
-        disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
-    if disc.get("skipped") or disc.get("error") or (
-        int(disc.get("added") or 0) == 0 and int(disc.get("kept") or 0) == 0
-    ):
-        st.warning(
-            f"Workspace `{disc.get('slug')}` · +{disc.get('added', 0)} new · "
-            f"kept {disc.get('kept', 0)} · looking: `{disc.get('looking_for') or '—'}` · "
-            f"{disc.get('reason') or disc.get('error') or disc.get('skipped') or 'no hits'}. "
-            "Fill Looking-for/titles on My Agent Setup, uncheck visa filter, Save, retry."
-        )
-    else:
-        st.success(
-            f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)} · "
-            f"workspace `{disc.get('slug')}`. Open Overview."
-        )
+
+def _run_banner_hunt() -> None:
+    stages: list[str] = []
+
+    def _cb(stage: str, extra: dict) -> None:
+        stages.append(stage)
+
+    with st.status("Inline hunt — queued → sources → Excel…", expanded=True) as status:
+        disc = run_inline_discovery(engine="jobs", slug=get_session_slug(), progress=_cb)
+        st.write(" → ".join(stages) or "—")
+        st.caption(f"Mode: {disc.get('mode') or _mode_label}")
+        added = int(disc.get("added") or 0)
+        kept = int(disc.get("kept") or 0)
+        if disc.get("busy") or disc.get("error"):
+            status.update(label=disc.get("error") or "busy", state="error")
+            st.error(disc.get("error") or "Hunt locked")
+        elif disc.get("skipped") or (added == 0 and kept == 0):
+            reason = disc.get("reason") or empty_hunt_guidance(
+                visa_on=bool(disc.get("visa_on", _visa_banner)),
+                looking_for=str(disc.get("looking_for") or ""),
+            )
+            status.update(label="No new rows", state="complete")
+            st.warning(
+                f"Workspace `{disc.get('slug')}` · +{added} · kept {kept} · "
+                f"`{disc.get('looking_for') or '—'}` · {reason}"
+            )
+        else:
+            status.update(label=f"+{added} new · kept {kept}", state="complete")
+            st.session_state["overview_banner"] = (
+                f"**{added} new** for you (kept {kept}). Review Overview."
+            )
+            st.session_state["dashboard_page"] = "Overview"
+            st.success(f"+{added} new · kept {kept} · `{disc.get('slug')}`.")
     st.rerun()
 
+
+if st.button("Find jobs now", type="primary", key="banner_find_jobs"):
+    _run_banner_hunt()
+
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
+_PAGES = [
+    "My Agent Setup",
+    "Overview",
+    "Apply Assist",
+    "All Opportunities",
+    "Jobs",
+    "Clients",
+    "Contracts & Freelance",
+    "Founders & Clients",
+    "Recruiters",
+    "Agencies",
+    "Companies",
+    "Contacts",
+    "Source Performance",
+    "Search Configuration",
+    "Logs",
+    "Settings",
+]
+if st.session_state.get("dashboard_page") not in _PAGES:
+    st.session_state["dashboard_page"] = "My Agent Setup"
 
 page = st.sidebar.radio(
     "Pages",
-    [
-        "My Agent Setup",
-        "Overview",
-        "Apply Assist",
-        "All Opportunities",
-        "Jobs",
-        "Clients",
-        "Contracts & Freelance",
-        "Founders & Clients",
-        "Recruiters",
-        "Agencies",
-        "Companies",
-        "Contacts",
-        "Source Performance",
-        "Search Configuration",
-        "Logs",
-        "Settings",
-    ],
-    help="Update only My Agent Setup — profile, docs, looking-for, work mode. Agent follows that.",
+    _PAGES,
+    key="dashboard_page",
+    help="Update My Agent Setup — profile, docs, looking-for, work mode. Agent follows that.",
 )
 hide_expired = st.sidebar.checkbox(
     "Hide expired / closed (>3 months)",
@@ -355,23 +395,17 @@ def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
 # Sidebar controls — Start launches a detached worker that survives Streamlit reruns
 # (search / filters / page changes do NOT stop the agent).
 st.sidebar.caption(f"Your workspace: `{get_session_slug()}`")
+st.sidebar.caption(f"Hunt: {_mode_label}")
 _side_st = live_status()
 if _cloud:
-    st.sidebar.info("Host: Streamlit Cloud")
+    st.sidebar.info("Host: Streamlit Cloud · one-shot")
 elif _side_st.get("alive"):
-    st.sidebar.success(f"Background agent: ON (pid {_side_st.get('pid')})")
+    st.sidebar.success(f"BG agent: ON (pid {_side_st.get('pid')})")
 else:
-    st.sidebar.caption("Background agent: off (inline hunt OK)")
+    st.sidebar.caption("BG agent: off (inline hunt OK)")
 
-if st.sidebar.button("Find jobs now", type="primary"):
-    with st.spinner("Inline hunt running…"):
-        disc = run_inline_discovery(engine="jobs", slug=get_session_slug())
-    msg = f"+{disc.get('added', 0)} new · kept {disc.get('kept', 0)}"
-    if disc.get("error") or disc.get("reason") or disc.get("skipped"):
-        st.sidebar.warning(msg + f" · {disc.get('error') or disc.get('reason') or disc.get('skipped')}")
-    else:
-        st.sidebar.success(msg)
-    st.rerun()
+if st.sidebar.button("Find jobs now", type="primary", key="sidebar_find_jobs"):
+    _run_banner_hunt()
 
 # Background loop controls — VPS/local only (hidden on Streamlit Cloud)
 if not _cloud:
@@ -439,8 +473,12 @@ if st.session_state.get("confirm_clean"):
             pass
         # Drop UI caches so forms show empty defaults
         for k in list(st.session_state.keys()):
-            if str(k).startswith(("setup_", "_ujfa_", "confirm_clean", "apply_", "workspace_slug")):
+            if str(k).startswith(
+                ("setup_", "_ujfa_", "confirm_clean", "apply_", "workspace_slug", "overview_", "dashboard_page")
+            ):
                 del st.session_state[k]
+        st.session_state["setup_wizard_step"] = 1
+        st.session_state["dashboard_page"] = "My Agent Setup"
         set_session_slug("default", sync_disk_active=True)
         st.session_state["clean_done_msg"] = (
             "Cleaned. Empty workspace `default` · workbook ready · "
@@ -468,6 +506,8 @@ if page == "My Agent Setup":
     setup_ui.render_my_agent_setup()
 elif page == "Overview":
     st.subheader("Live metrics (from Excel)")
+    if st.session_state.get("overview_banner"):
+        st.success(st.session_state.pop("overview_banner"))
     try:
         _ap = get_profile(get_session_slug(), refresh=True)
         st.caption(
@@ -487,41 +527,141 @@ elif page == "Overview":
     cols2[1].metric("Founders", stats.get("founders", 0))
     cols2[2].metric("Recruiters", stats.get("recruiters", 0))
     cols2[3].metric("Emails / phones", f"{stats.get('public_emails', 0)} / {stats.get('public_phones', 0)}")
-    cols2[4].metric("Hunt", "Cloud inline" if _cloud else agent_live.get("status", "unknown"))
+    cols2[4].metric("Hunt", _mode_label)
     st.write("Last discovery:", stats.get("last_discovery") or "—")
     st.write("Last Excel update:", stats.get("last_excel_update") or "—")
     st.write("Workbook:", str(store.path))
     if stats.get("total_opportunities", 0) == 0:
         st.warning(
-            "No listings yet for this workspace. Go to **My Agent Setup → Start hunting** "
-            "(or sidebar **Find jobs now**)."
+            "No listings yet. Finish **My Agent Setup** wizard → **Start hunting**, "
+            "or use **Find jobs now**. Leave visa filter OFF unless you need sponsorship wording."
         )
     elif _cloud:
-        st.info("On Streamlit Cloud, press **Find jobs now** / **Start hunting** anytime to refresh listings.")
+        st.info("Cloud one-shot: press **Find jobs now** / **Start hunting** to refresh.")
     elif agent_live.get("alive"):
-        st.success("Background agent is also running (VPS/local continuous hunt).")
+        st.success("BG agent live — continuous hunt on VPS/local.")
     else:
         st.caption("Tip: on a VPS, start the background agent for continuous hunting.")
 
-    st.subheader("Excel opportunities (live)")
+    st.subheader("Ranked opportunities")
     ov_rows = _visible_rows(store.load_all_opportunities())
     ov_rows, date_label = render_date_filter(ov_rows, key_prefix="overview")
-    ov_q = st.text_input("Filter company / title", key="overview_search")
-    ov_min = st.slider("Min score", 0, 100, 0, key="overview_min_score")
+    f1, f2, f3, f4 = st.columns(4)
+    ov_q = f1.text_input("Company / title", key="overview_search")
+    ov_min = f2.slider("Min score", 0, 100, 0, key="overview_min_score")
+    ov_type = f3.multiselect(
+        "Type",
+        sorted({(r.opportunity_type or "job").lower() for r in ov_rows} or {"job"}),
+        default=None,
+        key="overview_type",
+    )
+    ov_contact = f4.selectbox(
+        "Contact",
+        ["Any", "Has email", "Has apply URL", "Has email or URL"],
+        key="overview_contact",
+    )
     filtered = []
     for r in ov_rows:
         if r.opportunity_score < ov_min:
             continue
+        if ov_type and (r.opportunity_type or "").lower() not in ov_type:
+            continue
         blob = f"{r.company} {r.role_or_title}".lower()
         if ov_q and ov_q.lower() not in blob:
             continue
+        has_email = bool(r.contact_email)
+        has_url = bool(r.source_url)
+        if ov_contact == "Has email" and not has_email:
+            continue
+        if ov_contact == "Has apply URL" and not has_url:
+            continue
+        if ov_contact == "Has email or URL" and not (has_email or has_url):
+            continue
         filtered.append(r)
-    ov_data = rows_to_table(filtered)
-    st.dataframe(ov_data, use_container_width=True, height=480)
+    ranked = sort_fit_then_fresh(filtered)
+    ov_data = rows_to_table(ranked)
+    # rows_to_table re-sorts newest — rebuild from ranked order
+    ov_data = []
+    for r in ranked:
+        ov_data.append(
+            {
+                "Score": r.opportunity_score,
+                "Grade": r.grade,
+                "Found at": format_found_at(r.discovered_date),
+                "Type": r.opportunity_type,
+                "Company": r.company,
+                "Title": r.role_or_title,
+                "Path": r.path,
+                "Remote": r.remote_type,
+                "Visa": r.visa_sponsorship,
+                "Email": r.contact_email,
+                "Phone": getattr(r, "contact_phone", "") or "",
+                "LinkedIn": r.linkedin_url,
+                "Source": r.source_name,
+                "URL": r.source_url,
+                "Status": r.status,
+                "Posted": format_12h(r.posted_date) if r.posted_date else "",
+            }
+        )
+    st.dataframe(ov_data, use_container_width=True, height=420)
     st.caption(
-        f"{len(ov_data)} rows · newest Found at on top · "
-        f"Found at = when found · Posted = date only · {date_label}"
+        f"{len(ov_data)} rows · sorted by fit score then freshness · {date_label}"
     )
+
+    st.markdown("#### Row actions")
+    if not ranked:
+        st.caption("No rows match filters.")
+    else:
+        labels = [
+            f"{int(r.opportunity_score or 0)} · {r.company} — {r.role_or_title}"[:100]
+            for r in ranked[:60]
+        ]
+        pick = st.selectbox(
+            "Select listing",
+            options=list(range(len(labels))),
+            format_func=lambda i: labels[i],
+            key="overview_row_pick",
+        )
+        rec = ranked[pick]
+        a1, a2, a3, a4, a5 = st.columns(5)
+        if rec.source_url:
+            a1.markdown(f"[Open posting]({rec.source_url})")
+        else:
+            a1.caption("No URL")
+        if a2.button("Apply Assist", key="ov_to_apply"):
+            st.session_state["dashboard_page"] = "Apply Assist"
+            st.session_state["apply_preselect_id"] = rec.id
+            st.rerun()
+        if a3.button("Mark applied", key="ov_mark_applied"):
+            store.update_opportunity_fields(
+                rec.id,
+                status="applied",
+                notes_append=f"[overview-applied {datetime.now().strftime('%Y-%m-%d %H:%M')}]",
+                next_action="await_response",
+            )
+            st.success("Marked applied.")
+            st.rerun()
+        if a4.button("Skip", key="ov_mark_skip"):
+            store.update_opportunity_fields(
+                rec.id,
+                status="skipped",
+                notes_append="[skipped via overview]",
+                next_action="",
+            )
+            st.warning("Skipped.")
+            st.rerun()
+        contact_bits = [
+            x
+            for x in (
+                rec.contact_email,
+                getattr(rec, "contact_phone", "") or "",
+                rec.linkedin_url,
+            )
+            if x
+        ]
+        a5.code(contact_bits[0] if contact_bits else "(no contact)", language=None)
+        if contact_bits:
+            st.caption("Contact: " + " · ".join(contact_bits))
 
 elif page == "Apply Assist":
     st.subheader("Apply Assist — review before you send")
@@ -539,7 +679,7 @@ elif page == "Apply Assist":
     candidates = [r for r in candidates if float(r.opportunity_score or 0) >= min_sc]
 
     if not candidates:
-        st.warning("No applyable rows (need URL or email; not expired/applied).")
+        st.warning("No applyable rows (need URL or email; not expired/applied). Hunt first from My Agent Setup.")
     else:
         labels = [
             (
@@ -548,7 +688,20 @@ elif page == "Apply Assist":
             )
             for r in candidates[:80]
         ]
-        pick = st.selectbox("Choose listing", options=list(range(len(labels))), format_func=lambda i: labels[i])
+        pre_id = st.session_state.pop("apply_preselect_id", None)
+        default_idx = 0
+        if pre_id:
+            for i, r in enumerate(candidates[:80]):
+                if r.id == pre_id:
+                    default_idx = i
+                    break
+        pick = st.selectbox(
+            "Choose listing",
+            options=list(range(len(labels))),
+            format_func=lambda i: labels[i],
+            index=min(default_idx, len(labels) - 1),
+            key="apply_listing_pick",
+        )
         rec = candidates[pick]
         st.write(
             f"**{rec.company}** — {rec.role_or_title}  \n"
@@ -600,23 +753,30 @@ elif page == "Apply Assist":
             st.info(packet_data.get("notes") or "")
             st.caption(f"Candidate profile used: {CANDIDATE['name']} · {CANDIDATE['email']}")
 
-            m1, m2 = st.columns(2)
-            if m1.button("I submitted — mark Applied"):
+            m1, m2, m3 = st.columns(3)
+            if m1.button("I submitted — mark Applied", key="apply_mark_applied"):
                 store.update_opportunity_fields(
                     rec.id,
                     status="applied",
                     notes_append=f"[manual-applied {datetime.now().strftime('%Y-%m-%d %H:%M')}]",
                     next_action="await_response",
                 )
+                st.session_state.pop("apply_packet", None)
                 st.success("Marked applied in Excel.")
-            if m2.button("Skip / not a fit"):
+                st.rerun()
+            if m2.button("Skip / not a fit", key="apply_mark_skip"):
                 store.update_opportunity_fields(
                     rec.id,
                     status="skipped",
                     notes_append="[skipped via apply-assist]",
                     next_action="",
                 )
+                st.session_state.pop("apply_packet", None)
                 st.warning("Marked skipped.")
+                st.rerun()
+            if m3.button("Back to Overview", key="apply_to_overview"):
+                st.session_state["dashboard_page"] = "Overview"
+                st.rerun()
 
 elif page == "Clients":
     st.subheader("Clients — buyers needing your stack")
@@ -767,8 +927,21 @@ elif page == "Contacts":
     st.caption(f"{len(rows)} contacts · {date_label}")
 
 elif page == "Source Performance":
-    st.write("See `Source Performance` sheet in the workbook for per-source runs.")
-    st.code(str(store.path))
+    st.subheader("Source performance")
+    st.caption(f"Workbook: `{store.path}`")
+    sheet_rows = store.load_source_performance()
+    if sheet_rows:
+        st.markdown("#### Engine run stats (Source Performance sheet)")
+        st.dataframe(sheet_rows, use_container_width=True, height=320)
+    else:
+        st.info("No Source Performance rows yet — run a hunt once.")
+    agg = store.source_stats_from_opportunities()
+    if agg:
+        st.markdown("#### Listings by source (from Excel opportunities)")
+        st.dataframe(agg, use_container_width=True, height=360)
+        st.caption(f"{len(agg)} sources · {sum(int(x['Listings']) for x in agg)} listings")
+    else:
+        st.warning("No opportunities yet — Start hunting from My Agent Setup.")
 
 elif page == "Search Configuration":
     cfg = ROOT / "agent" / "config" / "default.yaml"

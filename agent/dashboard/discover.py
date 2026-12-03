@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+ProgressCb = Callable[[str, dict[str, Any]], None]
 
 
 def is_streamlit_cloud() -> bool:
@@ -37,108 +39,180 @@ def background_agent_usable() -> bool:
         return False
 
 
+def hunt_mode_label() -> str:
+    """Short UI label: Cloud one-shot vs BG agent live vs inline-only."""
+    if is_streamlit_cloud():
+        return "Cloud one-shot mode"
+    if background_agent_usable():
+        return "BG agent live"
+    return "Inline hunt (BG off)"
+
+
+def empty_hunt_guidance(*, visa_on: bool = False, looking_for: str = "") -> str:
+    """User-facing empty-state copy when a hunt yields nothing."""
+    bits = [
+        "No rows kept this pass.",
+        "Check Looking-for / target titles on My Agent Setup.",
+    ]
+    if visa_on:
+        bits.append(
+            "Visa filter is ON — turn it OFF unless you only want listings that "
+            "literally say sponsorship / worldwide hire (often near-zero)."
+        )
+    if not (looking_for or "").strip():
+        bits.append("Looking-for is empty — fill a short role query or titles.")
+    bits.append("Retry Find jobs now; boards can be slow on Cloud.")
+    return " ".join(bits)
+
+
 def run_inline_discovery(
     *,
     engine: str = "jobs",
     slug: str | None = None,
+    progress: ProgressCb | None = None,
 ) -> dict[str, Any]:
     """Run hunt inside the Streamlit request for one workspace slug.
 
     Concurrent users must pass their session slug so they do not hunt/overwrite
     each other's workbooks. On Cloud, timeouts are tightened for proxy limits.
     """
+    from agent.dashboard.hunt_lock import hunt_lock
     from agent.profile.loader import get_profile, save_profile, store_for_slug
     from agent.profile.match import plan_engines, profile_is_ready
     from agent.profile.normalize import prepare_profile_for_hunt
     from agent.profile.workspace import get_active_slug, slugify, workspace_context
     from agent.scheduler.runner import AgentRunner
 
+    def _prog(stage: str, **extra: Any) -> None:
+        if progress:
+            try:
+                progress(stage, extra)
+            except Exception:  # noqa: BLE001
+                pass
+
     target = slugify(slug or get_active_slug())
     cloud = is_streamlit_cloud()
     if cloud:
         os.environ.setdefault("UJFA_INLINE_CLOUD", "1")
 
-    runner = AgentRunner()
-    jobs_cfg = dict(runner._engines.get("jobs") or {}) if hasattr(runner, "_engines") else {}
-    if cloud:
-        jobs_cfg["jobspy_timeout"] = min(int(jobs_cfg.get("jobspy_timeout") or 240), 90)
-        jobs_cfg["google_dork_timeout"] = min(int(jobs_cfg.get("google_dork_timeout") or 120), 60)
-        jobs_cfg["freehire_timeout"] = min(int(jobs_cfg.get("freehire_timeout") or 90), 45)
-        jobs_cfg["packs_per_cycle"] = min(int(jobs_cfg.get("packs_per_cycle") or 3), 3)
-
-    # Normalize + ensure profile ready before hunt
-    with workspace_context(target):
-        prof = get_profile(target, refresh=True)
-        prepare_profile_for_hunt(prof)
-        save_profile(prof, slug=target)
-        if not profile_is_ready(prof):
+    with hunt_lock(target) as lock:
+        if lock.get("busy"):
             return {
-                "ok": True,
+                "ok": False,
                 "cloud": cloud,
                 "engine": engine,
                 "slug": target,
                 "added": 0,
                 "kept": 0,
                 "workspaces": [target],
-                "skipped": True,
-                "reason": "profile_not_ready",
+                "busy": True,
+                "error": f"Hunt already running for `{target}` ({lock.get('info')})",
+                "reason": "hunt_locked",
+                "mode": hunt_mode_label(),
             }
-        plan = plan_engines(prof)
-        if not plan.get("jobs"):
+
+        _prog("queued", slug=target, mode=hunt_mode_label())
+        runner = AgentRunner()
+        jobs_cfg = dict(runner._engines.get("jobs") or {}) if hasattr(runner, "_engines") else {}
+        if cloud:
+            jobs_cfg["jobspy_timeout"] = min(int(jobs_cfg.get("jobspy_timeout") or 240), 90)
+            jobs_cfg["google_dork_timeout"] = min(int(jobs_cfg.get("google_dork_timeout") or 120), 60)
+            jobs_cfg["freehire_timeout"] = min(int(jobs_cfg.get("freehire_timeout") or 90), 45)
+            jobs_cfg["packs_per_cycle"] = min(int(jobs_cfg.get("packs_per_cycle") or 3), 3)
+
+        # Normalize + ensure profile ready before hunt
+        with workspace_context(target):
+            prof = get_profile(target, refresh=True)
+            prepare_profile_for_hunt(prof)
+            save_profile(prof, slug=target)
+            if not profile_is_ready(prof):
+                _prog("skipped", reason="profile_not_ready")
+                return {
+                    "ok": True,
+                    "cloud": cloud,
+                    "engine": engine,
+                    "slug": target,
+                    "added": 0,
+                    "kept": 0,
+                    "workspaces": [target],
+                    "skipped": True,
+                    "reason": "profile_not_ready",
+                    "mode": hunt_mode_label(),
+                    "looking_for": (prof.looking_for or "")[:120],
+                    "visa_on": bool(getattr(prof, "require_visa_sponsorship", False)),
+                }
+            plan = plan_engines(prof)
+            if not plan.get("jobs"):
+                _prog("skipped", reason="jobs_not_planned")
+                return {
+                    "ok": True,
+                    "cloud": cloud,
+                    "engine": engine,
+                    "slug": target,
+                    "added": 0,
+                    "kept": 0,
+                    "workspaces": [target],
+                    "skipped": True,
+                    "reason": "jobs_not_planned",
+                    "engine_plan": plan,
+                    "mode": hunt_mode_label(),
+                }
+            visa_on = bool(getattr(prof, "require_visa_sponsorship", False))
+            looking = (prof.looking_for or "")[:120]
+
+        _prog(
+            "sources",
+            slug=target,
+            looking_for=looking,
+            packs=jobs_cfg.get("packs_per_cycle"),
+            mode=hunt_mode_label(),
+        )
+        # Hunt only THIS slug (not every ready workspace — session-safe)
+        try:
+            out = runner._run_jobs_for_slug(target, jobs_cfg)
+        except Exception as exc:  # noqa: BLE001
+            _prog("error", error=str(exc))
             return {
-                "ok": True,
+                "ok": False,
                 "cloud": cloud,
                 "engine": engine,
                 "slug": target,
                 "added": 0,
                 "kept": 0,
                 "workspaces": [target],
-                "skipped": True,
-                "reason": "jobs_not_planned",
-                "engine_plan": plan,
+                "error": str(exc),
+                "looking_for": looking,
+                "visa_on": visa_on,
+                "mode": hunt_mode_label(),
             }
-
-    # Hunt only THIS slug (not every ready workspace — session-safe)
-    try:
-        out = runner._run_jobs_for_slug(target, jobs_cfg)
-    except Exception as exc:  # noqa: BLE001
+        jobs_block = out.get("jobs") if isinstance(out.get("jobs"), dict) else {}
+        store = store_for_slug(target)
+        store.ensure_workbook()
+        added = int(jobs_block.get("added") or 0)
+        kept = int(jobs_block.get("kept") or 0)
+        reason = ""
+        if added == 0 and kept == 0:
+            reason = empty_hunt_guidance(visa_on=visa_on, looking_for=looking)
+        _prog("writing_excel", added=added, kept=kept)
+        _prog("done", added=added, kept=kept)
         return {
-            "ok": False,
+            "ok": True,
             "cloud": cloud,
             "engine": engine,
             "slug": target,
-            "added": 0,
-            "kept": 0,
+            "added": added,
+            "kept": kept,
             "workspaces": [target],
-            "error": str(exc),
-            "looking_for": (prof.looking_for or "")[:120],
+            "looking_for": (out.get("looking_for") or looking)[:120],
+            "visa_on": visa_on,
+            "reason": reason,
+            "raw": out,
+            "mode": hunt_mode_label(),
+            "stages": ["queued", "sources", "writing_excel", "done"],
         }
-    jobs_block = out.get("jobs") if isinstance(out.get("jobs"), dict) else {}
-    store = store_for_slug(target)
-    store.ensure_workbook()
-    added = int(jobs_block.get("added") or 0)
-    kept = int(jobs_block.get("kept") or 0)
-    reason = ""
-    if added == 0 and kept == 0:
-        reason = (
-            "No rows kept — check Looking-for/titles, turn OFF visa filter, "
-            "or wait and retry (boards may be slow on Cloud)."
-        )
-    return {
-        "ok": True,
-        "cloud": cloud,
-        "engine": engine,
-        "slug": target,
-        "added": added,
-        "kept": kept,
-        "workspaces": [target],
-        "looking_for": (out.get("looking_for") or "")[:120],
-        "reason": reason,
-        "raw": out,
-    }
 
 
-def save_profile_and_hunt(profile: Any, *, slug: str | None = None) -> dict[str, Any]:
+def save_profile_and_hunt(profile: Any, *, slug: str | None = None, progress: ProgressCb | None = None) -> dict[str, Any]:
     """Normalize + save + always run inline discovery for one slug."""
     from agent.profile.loader import save_profile
     from agent.profile.normalize import prepare_profile_for_hunt
@@ -157,7 +231,7 @@ def save_profile_and_hunt(profile: Any, *, slug: str | None = None) -> dict[str,
         except Exception as exc:  # noqa: BLE001
             start = {"ok": False, "error": str(exc)}
 
-    discovery = run_inline_discovery(engine="jobs", slug=target)
+    discovery = run_inline_discovery(engine="jobs", slug=target, progress=progress)
     return {
         "slug": target,
         "normalize": norm,
@@ -165,4 +239,5 @@ def save_profile_and_hunt(profile: Any, *, slug: str | None = None) -> dict[str,
         "discovery": discovery,
         "agent_alive": is_agent_alive(),
         "cloud": is_streamlit_cloud(),
+        "mode": hunt_mode_label(),
     }

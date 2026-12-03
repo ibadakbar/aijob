@@ -256,6 +256,168 @@ def _extract_identity(text: str) -> dict[str, str]:
     }
 
 
+_CONFIDENCE_FIELDS = (
+    "name",
+    "email",
+    "phone",
+    "linkedin",
+    "github",
+    "portfolio",
+    "location",
+    "headline",
+    "industry",
+    "looking_for",
+    "titles",
+    "skills",
+)
+
+
+def confidence_for_suggestions(suggestions: dict[str, Any], *, text_len: int = 0) -> dict[str, str]:
+    """Per-field confidence: high / medium / low (empty → low)."""
+    out: dict[str, str] = {}
+    email = str(suggestions.get("email") or "").strip()
+    phone = str(suggestions.get("phone") or "").strip()
+    name = str(suggestions.get("name") or "").strip()
+    linkedin = str(suggestions.get("linkedin") or "").strip()
+    github = str(suggestions.get("github") or "").strip()
+    portfolio = str(suggestions.get("portfolio") or "").strip()
+    location = str(suggestions.get("location") or "").strip()
+    headline = str(suggestions.get("headline") or "").strip()
+    industry = str(suggestions.get("industry") or "").strip()
+    looking = str(suggestions.get("looking_for") or "").strip()
+    titles = [t for t in (suggestions.get("titles") or []) if str(t).strip()]
+    skills = [s for s in (suggestions.get("skills") or []) if str(s).strip()]
+
+    def _level(ok_high: bool, ok_med: bool) -> str:
+        if ok_high:
+            return "high"
+        if ok_med:
+            return "medium"
+        return "low"
+
+    out["email"] = _level(bool(email and "@" in email and "." in email.split("@")[-1]), False)
+    out["phone"] = _level(bool(phone and len(re.sub(r"\D", "", phone)) >= 8), False)
+    out["name"] = _level(bool(name and 2 <= len(name.split()) <= 4), bool(name))
+    out["linkedin"] = _level("linkedin.com/in/" in linkedin.casefold(), bool(linkedin))
+    out["github"] = _level("github.com/" in github.casefold(), bool(github))
+    out["portfolio"] = _level(portfolio.startswith("http"), bool(portfolio))
+    out["location"] = _level(bool(location and ("," in location or len(location.split()) >= 1)), bool(location))
+    out["headline"] = _level(bool(headline and ("|" in headline or _TITLE_HINTS.search(headline))), bool(headline))
+    out["industry"] = _level(False, bool(industry))
+    out["looking_for"] = _level(bool(looking and " OR " in looking), bool(looking))
+    out["titles"] = _level(len(titles) >= 2, len(titles) == 1)
+    out["skills"] = _level(len(skills) >= 5, 1 <= len(skills) < 5)
+    if text_len == 0:
+        for k in _CONFIDENCE_FIELDS:
+            if out.get(k) != "high":
+                out[k] = "low"
+    return out
+
+
+def llm_enrich_suggestions(text: str, suggestions: dict[str, Any]) -> dict[str, Any]:
+    """Optional LLM fill for empty/low-confidence fields. Env: UJFA_LLM_EXTRACT=1 + API key.
+
+    Never invents employers/dates. Only fills blank or low-confidence contact/role fields.
+    """
+    import json as _json
+    import os
+
+    if os.environ.get("UJFA_LLM_EXTRACT", "").strip() not in {"1", "true", "yes", "on"}:
+        return suggestions
+    api_key = (
+        os.environ.get("OPENAI_API_KEY")
+        or os.environ.get("UJFA_OPENAI_API_KEY")
+        or ""
+    ).strip()
+    if not api_key or not (text or "").strip():
+        return suggestions
+
+    conf = confidence_for_suggestions(suggestions, text_len=len(text))
+    need = [
+        f
+        for f in ("name", "email", "phone", "headline", "location", "looking_for", "titles", "skills")
+        if conf.get(f) == "low" or not suggestions.get(f)
+    ]
+    if not need:
+        return suggestions
+
+    prompt = (
+        "Extract job-seeker profile fields from this CV text. "
+        "Return JSON only with keys among: name, email, phone, linkedin, github, "
+        "portfolio, location, headline, industry, looking_for, titles (array), skills (array). "
+        "Fill ONLY these missing/weak fields: "
+        + ", ".join(need)
+        + ". Do not invent employers, dates, or credentials. Use empty string/[] if unknown.\n\n"
+        + text[:12000]
+    )
+    try:
+        import urllib.request
+
+        body = _json.dumps(
+            {
+                "model": os.environ.get("UJFA_LLM_MODEL", "gpt-4o-mini"),
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": "You extract CV fields. JSON only. No invention."},
+                    {"role": "user", "content": prompt},
+                ],
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:  # noqa: S310
+            payload = _json.loads(resp.read().decode("utf-8"))
+        content = (
+            ((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or "{}"
+        )
+        parsed = _json.loads(content)
+        if not isinstance(parsed, dict):
+            return suggestions
+    except Exception:  # noqa: BLE001
+        return suggestions
+
+    merged = dict(suggestions)
+    for key in (
+        "name",
+        "email",
+        "phone",
+        "linkedin",
+        "github",
+        "portfolio",
+        "location",
+        "headline",
+        "industry",
+        "looking_for",
+    ):
+        if key not in need:
+            continue
+        val = str(parsed.get(key) or "").strip()
+        if val and (not merged.get(key) or conf.get(key) == "low"):
+            merged[key] = val
+    if "titles" in need:
+        titles = parsed.get("titles") or []
+        if isinstance(titles, list) and titles:
+            cleaned = [str(t).strip() for t in titles if str(t).strip()][:8]
+            if cleaned and (not merged.get("titles") or conf.get("titles") == "low"):
+                merged["titles"] = cleaned
+    if "skills" in need:
+        skills = parsed.get("skills") or []
+        if isinstance(skills, list) and skills:
+            cleaned = [str(s).strip() for s in skills if str(s).strip()][:24]
+            if cleaned and (not merged.get("skills") or conf.get("skills") == "low"):
+                merged["skills"] = cleaned
+    merged["_llm_enriched"] = True
+    return merged
+
+
 def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
     """Heuristic identity + titles/skills/looking_for from document text."""
     text = (text or "").strip()
@@ -273,6 +435,7 @@ def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
         "location": "",
         "headline": "",
         "industry": "",
+        "confidence": {k: "low" for k in _CONFIDENCE_FIELDS},
     }
     if not text:
         return empty
@@ -359,13 +522,16 @@ def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
     if not looking and skills:
         looking = " OR ".join(skills[:5])
 
-    return {
+    base = {
         **identity,
         "titles": titles,
         "skills": skills,
         "looking_for": looking,
         "keywords": skills[:12],
     }
+    base = llm_enrich_suggestions(text, base)
+    base["confidence"] = confidence_for_suggestions(base, text_len=len(text))
+    return base
 
 
 def apply_suggestions_to_profile(
@@ -635,8 +801,12 @@ def process_upload(
 
     text = extract_text_from_file(path)
     result["kind"] = cat or ("cv" if ext in {".pdf", ".docx", ".txt", ".md"} else "image")
+    if ext in {".png", ".jpg", ".jpeg", ".webp"} and not text.strip():
+        result["ocr"] = False
+        result["note"] = "Image stored only — no OCR in v1; paste text or upload PDF/DOCX for autofill."
     suggestions = suggest_from_text(text)
     result["suggestions"] = suggestions
+    result["confidence"] = suggestions.get("confidence") or {}
     result["text_len"] = len(text)
 
     parse_ok = (cat in _PARSE_CATEGORIES) if cat else True

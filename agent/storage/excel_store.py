@@ -1304,3 +1304,55 @@ class ExcelStore:
             return out
         finally:
             wb.close()
+
+    def load_source_performance(self) -> list[dict[str, Any]]:
+        """Rows from the Source Performance sheet (for dashboard)."""
+        self.ensure_workbook()
+        wb = load_workbook(self.path, read_only=True, data_only=True)
+        try:
+            if "Source Performance" not in wb.sheetnames:
+                return []
+            ws = wb["Source Performance"]
+            rows: list[dict[str, Any]] = []
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                if not row or not row[0]:
+                    continue
+                rows.append(
+                    {
+                        "Source": str(row[0] or ""),
+                        "Runs": int(row[1] or 0) if row[1] is not None else 0,
+                        "Successes": int(row[2] or 0) if row[2] is not None else 0,
+                        "Failures": int(row[3] or 0) if row[3] is not None else 0,
+                        "New Records": int(row[4] or 0) if row[4] is not None else 0,
+                        "Duplicates": int(row[5] or 0) if row[5] is not None else 0,
+                        "Last Success": str(row[6] or ""),
+                        "Last Error": str(row[7] or ""),
+                        "Enabled": str(row[8] or ""),
+                    }
+                )
+            return rows
+        finally:
+            wb.close()
+
+    def source_stats_from_opportunities(self) -> list[dict[str, Any]]:
+        """Aggregate source_name counts from opportunity rows (fallback UI)."""
+        counts: dict[str, dict[str, Any]] = {}
+        for r in self.load_all_opportunities():
+            src = (r.source_name or "unknown").strip() or "unknown"
+            bucket = counts.setdefault(
+                src,
+                {"Source": src, "Listings": 0, "With email": 0, "With URL": 0, "Avg score": 0.0, "_score_sum": 0.0},
+            )
+            bucket["Listings"] += 1
+            bucket["_score_sum"] += float(r.opportunity_score or 0)
+            if r.contact_email:
+                bucket["With email"] += 1
+            if r.source_url:
+                bucket["With URL"] += 1
+        out = []
+        for b in counts.values():
+            n = b["Listings"] or 1
+            b["Avg score"] = round(b.pop("_score_sum") / n, 1)
+            out.append(b)
+        out.sort(key=lambda x: (-int(x["Listings"]), str(x["Source"]).casefold()))
+        return out
