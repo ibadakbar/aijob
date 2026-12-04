@@ -259,7 +259,9 @@ def plan_engines(profile: Any | None) -> dict[str, bool]:
         "ats": software,
         "leads_bridge": ready and software,  # leads_store historically SE-heavy
         "leads_ingest": ready and software,
-        "clients": software,
+        # Client leads come from public posts matched to THIS profile's words,
+        # so every profession gets them (accountants, designers, nurses, ...)
+        "clients": ready,
         "founders": software,
         "recruiters": software,
         "agencies": software,

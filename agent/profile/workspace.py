@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import re
 from contextlib import contextmanager
@@ -14,6 +15,10 @@ WORKSPACES = DATA / "workspaces"
 ACTIVE_FILE = DATA / "active_workspace.json"
 
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
+
+# Per-request workspace (each dashboard user / each agent hunt). Takes priority over
+# data/active_workspace.json so concurrent users never switch each other's workspace.
+_WS_OVERRIDE: contextvars.ContextVar[str] = contextvars.ContextVar("ujfa_workspace", default="")
 
 
 def slugify(nickname: str) -> str:
@@ -60,7 +65,18 @@ def lock_path(slug: str | None = None) -> Path:
     return workspace_dir(slug) / "opportunities.lock"
 
 
+def bind_request_workspace(slug: str) -> str:
+    """Pin this request/thread (one dashboard visitor's page run) to their workspace,
+    so uploads, profile autofill and saves go to THEIR folder, not the global one."""
+    s = slugify(slug)
+    _WS_OVERRIDE.set(s)
+    return s
+
+
 def get_active_slug() -> str:
+    override = _WS_OVERRIDE.get()
+    if override:
+        return override
     if ACTIVE_FILE.is_file():
         try:
             data = json.loads(ACTIVE_FILE.read_text(encoding="utf-8"))
@@ -135,12 +151,12 @@ def workspace_context(slug: str) -> Iterator[str]:
     Restores the previous active slug on exit so a concurrent dashboard
     session is not permanently stolen — the agent still rotates everyone.
     """
-    previous = get_active_slug()
-    target = set_active_slug(slug)
+    target = slugify(slug)
+    workspace_dir(target)
+    # Thread/request-local: does NOT rewrite data/active_workspace.json, so two users
+    # hunting at the same time on a hosted site never swap workbooks.
+    token = _WS_OVERRIDE.set(target)
     try:
         yield target
     finally:
-        try:
-            set_active_slug(previous)
-        except Exception:  # noqa: BLE001
-            pass
+        _WS_OVERRIDE.reset(token)

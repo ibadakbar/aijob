@@ -142,7 +142,7 @@ def run_inline_discovery(
                     "visa_on": bool(getattr(prof, "require_visa_sponsorship", False)),
                 }
             plan = plan_engines(prof)
-            if not plan.get("jobs"):
+            if engine == "jobs" and not plan.get("jobs"):
                 _prog("skipped", reason="jobs_not_planned")
                 return {
                     "ok": True,
@@ -167,48 +167,81 @@ def run_inline_discovery(
             packs=jobs_cfg.get("packs_per_cycle"),
             mode=hunt_mode_label(),
         )
-        # Hunt only THIS slug (not every ready workspace — session-safe)
-        try:
-            out = runner._run_jobs_for_slug(target, jobs_cfg)
-        except Exception as exc:  # noqa: BLE001
-            _prog("error", error=str(exc))
-            return {
-                "ok": False,
-                "cloud": cloud,
-                "engine": engine,
-                "slug": target,
-                "added": 0,
-                "kept": 0,
-                "workspaces": [target],
-                "error": str(exc),
-                "looking_for": looking,
-                "visa_on": visa_on,
-                "mode": hunt_mode_label(),
-            }
-        jobs_block = out.get("jobs") if isinstance(out.get("jobs"), dict) else {}
+        parts: dict[str, Any] = {}
+        errors: list[str] = []
+        added = kept = 0
+        out: dict[str, Any] = {}
+        # 1) Jobs — Hunt only THIS slug (not every ready workspace — session-safe)
+        if engine in ("all", "jobs"):
+            _prog("jobs", slug=target)
+            try:
+                out = runner._run_jobs_for_slug(target, jobs_cfg)
+                jobs_block = out.get("jobs") if isinstance(out.get("jobs"), dict) else {}
+                parts["jobs"] = {
+                    "added": int(jobs_block.get("added") or 0),
+                    "kept": int(jobs_block.get("kept") or 0),
+                }
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"jobs: {exc}")
+                parts["jobs"] = {"added": 0, "kept": 0, "error": str(exc)}
+            _prog("jobs_done", **parts["jobs"])
+        # 2) Client leads — public posts matched to this profile (any profession)
+        if engine in ("all", "clients"):
+            _prog("clients", slug=target)
+            try:
+                # leads_cli web discover is slow; the free public sources are enough inline
+                cr = runner._run_engine_for_slug(target, "clients", discover=False)
+                parts["clients"] = {
+                    "added": int(cr.get("added") or 0),
+                    "kept": int(cr.get("kept") or 0),
+                    "with_email": int(cr.get("with_email") or 0),
+                }
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"clients: {exc}")
+                parts["clients"] = {"added": 0, "kept": 0, "error": str(exc)}
+            _prog("clients_done", **parts["clients"])
+        # 3) Contacts — published emails/phones from company sites (never guessed)
+        if engine in ("all", "contacts"):
+            _prog("contacts", slug=target)
+            try:
+                er = runner._run_engine_for_slug(target, "enrichment", limit=40 if cloud else 60)
+                parts["contacts"] = {
+                    "checked": int(er.get("candidates") or 0),
+                    "found": int(er.get("enriched") or 0),
+                }
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"contacts: {exc}")
+                parts["contacts"] = {"checked": 0, "found": 0, "error": str(exc)}
+            _prog("contacts_done", **parts["contacts"])
+
+        for k in ("jobs", "clients"):
+            added += int((parts.get(k) or {}).get("added") or 0)
+            kept += int((parts.get(k) or {}).get("kept") or 0)
         store = store_for_slug(target)
         store.ensure_workbook()
-        added = int(jobs_block.get("added") or 0)
-        kept = int(jobs_block.get("kept") or 0)
         reason = ""
         if added == 0 and kept == 0:
             reason = empty_hunt_guidance(visa_on=visa_on, looking_for=looking)
         _prog("writing_excel", added=added, kept=kept)
         _prog("done", added=added, kept=kept)
+        ok = not errors or bool(added or kept)
         return {
-            "ok": True,
+            "ok": ok,
             "cloud": cloud,
             "engine": engine,
             "slug": target,
             "added": added,
             "kept": kept,
+            "parts": parts,
+            "error": "; ".join(errors) if errors and not ok else "",
+            "warnings": errors,
             "workspaces": [target],
             "looking_for": (out.get("looking_for") or looking)[:120],
             "visa_on": visa_on,
             "reason": reason,
             "raw": out,
             "mode": hunt_mode_label(),
-            "stages": ["queued", "sources", "writing_excel", "done"],
+            "stages": ["queued", "sources", "jobs", "clients", "contacts", "writing_excel", "done"],
         }
 
 
@@ -233,13 +266,38 @@ def start_continuous_hunt(
 
     target = slugify(slug or get_active_slug())
     cloud = is_streamlit_cloud()
+    # Fresh agent: nothing is searched until this user's CV/profile is filled in
+    try:
+        from agent.profile.loader import get_profile
+        from agent.profile.match import profile_is_ready
+
+        if not profile_is_ready(get_profile(target, refresh=True)):
+            return {
+                "slug": target,
+                "start": {"ok": False, "skipped": True, "reason": "profile_not_ready"},
+                "discovery": {
+                    "ok": True,
+                    "skipped": True,
+                    "slug": target,
+                    "added": 0,
+                    "kept": 0,
+                    "reason": "Upload your CV and fill in Looking-for / job titles first.",
+                },
+                "agent_alive": False if cloud else is_agent_alive(),
+                "cloud": cloud,
+                "continuous": False,
+                "already_running": False,
+                "mode": hunt_mode_label(),
+            }
+    except Exception:  # noqa: BLE001
+        pass
     already = False if cloud else is_agent_alive()
     start: dict[str, Any] = {"ok": False, "skipped": True, "reason": "cloud"}
     if not cloud:
         try:
             arm_continuous_hunt(slug=target)
             start = start_agent_process(force_restart=False)
-            already = already or bool(start.get("already_running"))
+            already = already or bool(start.get("already_running")) or bool(start.get("restarted"))
         except Exception as exc:  # noqa: BLE001
             start = {"ok": False, "error": str(exc)}
 
@@ -247,7 +305,7 @@ def start_continuous_hunt(
     # If agent already running, skip another long inline pass — just keep looping
     do_first = first_pass and not already
     if do_first:
-        discovery = run_inline_discovery(engine="jobs", slug=target, progress=progress)
+        discovery = run_inline_discovery(engine="all", slug=target, progress=progress)
     elif already:
         discovery = {
             "ok": True,
@@ -270,8 +328,9 @@ def start_continuous_hunt(
     }
 
 
-def stop_continuous_hunt() -> dict[str, Any]:
-    """Stop the background search loop (only way continuous hunt ends)."""
+def stop_continuous_hunt(slug: str | None = None) -> dict[str, Any]:
+    """Stop continuous hunting for this user. The background agent only exits when
+    no other user is still hunting (hosted site: one user's Stop must not stop others)."""
     from agent.scheduler.runner import (
         disarm_continuous_hunt,
         is_agent_alive,
@@ -281,7 +340,15 @@ def stop_continuous_hunt() -> dict[str, Any]:
     if is_streamlit_cloud():
         return {"ok": True, "stopped": True, "cloud": True, "note": "Cloud has no BG loop"}
     try:
-        disarm_continuous_hunt()
+        remaining = disarm_continuous_hunt(slug)
+        if remaining:
+            return {
+                "ok": True,
+                "stopped": True,
+                "cloud": False,
+                "others_still_hunting": len(remaining),
+                "agent_alive": is_agent_alive(),
+            }
         result = request_stop_agent(force=True, clear_continuous=True)
         return {**result, "ok": True, "cloud": False, "agent_alive": is_agent_alive()}
     except Exception as exc:  # noqa: BLE001

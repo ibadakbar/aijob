@@ -44,6 +44,47 @@ def _wipe_personal_library() -> None:
                 p.unlink(missing_ok=True)
 
 
+def reset_workspace(slug: str) -> dict[str, Any]:
+    """Wipe ONE user's workspace (profile, uploads, Excel). Other users are untouched.
+
+    Used by the dashboard Clean button on a hosted site, where a visitor must never
+    be able to delete everyone's data.
+    """
+    from agent.profile.schema import empty_profile
+    from agent.profile.workspace import WORKSPACES, slugify, workspace_dir
+    from agent.storage.excel_store import ExcelStore
+
+    s = slugify(slug)
+    stopped = None
+    try:
+        from agent.dashboard.discover import stop_continuous_hunt
+
+        stopped = stop_continuous_hunt(s)
+    except Exception as exc:  # noqa: BLE001
+        stopped = {"ok": False, "error": str(exc)}
+    target = WORKSPACES / s
+    if target.is_dir():
+        shutil.rmtree(target)
+    ws = workspace_dir(s)
+    prof = empty_profile()
+    prof.work_modes = ["remote"]
+    prof.mobility = "flexible"
+    (ws / "user_profile.json").write_text(
+        json.dumps(prof.to_dict(), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    try:
+        from agent.profile import loader as _loader
+
+        _loader._CACHE.pop(s, None)
+        _loader._CACHE_MTIME.pop(s, None)
+    except Exception:  # noqa: BLE001
+        pass
+    store = ExcelStore(path=ws / "opportunities.xlsx", lock_path=ws / "opportunities.lock")
+    store.ensure_workbook()
+    return {"ok": True, "workspace": str(ws), "agent_stopped": stopped, "profile": "empty"}
+
+
 def reset_to_clean(*, wipe_library: bool = True, stop_agent: bool = True) -> dict[str, Any]:
     """Wipe workspaces, Excel, profile, agent state → empty default workspace.
 

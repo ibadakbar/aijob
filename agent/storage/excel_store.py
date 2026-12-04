@@ -97,6 +97,21 @@ ALL_OPPORTUNITIES_COLUMNS = [
 # Manual fields preserved on upsert
 PRESERVE_ON_UPDATE = ("Status", "Notes", "Next Action")
 
+# Contact fields: never overwrite a filled value with a blank one on update
+# (a later hunter pass without a contact must not erase one found earlier).
+KEEP_IF_NEW_BLANK = (
+    "Contact Name",
+    "Contact Position",
+    "Contact Email",
+    "Contact Phone",
+    "WhatsApp",
+    "Email Status",
+    "LinkedIn URL",
+    "Company Website",
+    "Country",
+    "Posted Date",
+)
+
 TYPE_TO_SHEET = {
     "job": "Jobs",
     "contract": "Contracts & Freelance",
@@ -793,6 +808,19 @@ class ExcelStore:
                     if existing not in (None, ""):
                         idx = ALL_OPPORTUNITIES_COLUMNS.index(col_name)
                         values[idx] = existing
+                for col_name in KEEP_IF_NEW_BLANK:
+                    if col_name not in headers:
+                        continue
+                    idx = ALL_OPPORTUNITIES_COLUMNS.index(col_name)
+                    if values[idx] in (None, ""):
+                        existing = ws.cell(row_idx, headers.index(col_name) + 1).value
+                        if existing not in (None, ""):
+                            values[idx] = existing
+                # a kept email keeps its status too (status blank/NOT_FOUND would mislead)
+                es_idx = ALL_OPPORTUNITIES_COLUMNS.index("Email Status")
+                em_idx = ALL_OPPORTUNITIES_COLUMNS.index("Contact Email")
+                if values[em_idx] and values[es_idx] in (None, "", "NOT_FOUND"):
+                    values[es_idx] = "PUBLIC_UNVERIFIED"
                 # preserve discovered date (never overwrite a real clock with "now")
                 existing_disc = ws.cell(row_idx, disc_col).value
                 if existing_disc:

@@ -73,6 +73,8 @@ class SearchCriteria:
     discovery_modes: list[DiscoveryMode] = field(default_factory=lambda: ["jobs"])
     query_text: str = ""
     raw_prompt: str = ""
+    # Role names from the user's profile (any profession), e.g. "bookkeeper", "UX designer"
+    roles: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

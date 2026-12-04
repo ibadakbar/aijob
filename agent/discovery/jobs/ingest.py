@@ -68,6 +68,18 @@ def _load_search_state() -> dict[str, Any]:
     }
 
 
+def _ws_tmp(name: str) -> Path:
+    """Per-user scratch file so two users hunting at once never read each other's results."""
+    try:
+        from agent.profile.workspace import workspace_dir
+
+        d = workspace_dir() / "tmp"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / name
+    except Exception:  # noqa: BLE001
+        return ROOT / "logs" / name
+
+
 def _save_search_state(state: dict[str, Any]) -> None:
     path = _search_state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +141,7 @@ def _visa_discover(
     tag: str,
     sources: str | None = None,
 ) -> list[dict[str, Any]]:
-    out_path = ROOT / "logs" / f"agent_visa_{tag}.json"
+    out_path = _ws_tmp(f"agent_visa_{tag}.json")
     scrape_start(
         f"visa_{tag}",
         query=f"since={since} volume={volume} sources={sources or 'default'}",
@@ -167,7 +179,7 @@ def _visa_discover(
 
 
 def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any]]:
-    out_path = ROOT / "logs" / "agent_board_light.json"
+    out_path = _ws_tmp("agent_board_light.json")
     scrape_start(
         "board_scrape",
         query=f"since={since} limit={limit}",
@@ -206,10 +218,10 @@ def _jobspy_profile_search(
     remote: bool = True,
 ) -> list[dict[str, Any]]:
     """JobSpy Indeed/LinkedIn with Looking-for queries — any profession (Job-API style)."""
-    qs = [q.strip() for q in queries if q and str(q).strip()][:3]
+    qs = [q.strip() for q in queries if q and str(q).strip()][:5]
     if not qs:
         return []
-    out_path = ROOT / "logs" / "agent_jobspy_profile.json"
+    out_path = _ws_tmp("agent_jobspy_profile.json")
     scrape_start(
         "jobspy_profile",
         query=" | ".join(qs)[:180],
@@ -228,7 +240,7 @@ def _jobspy_profile_search(
         "--hours-old",
         str(hours_old),
         "--results-wanted",
-        "18",
+        "40",
         "--scrape-hits",
         str(out_path),
         "--format",
@@ -258,7 +270,7 @@ def _google_dork_search(
     timeout: int = 120,
 ) -> list[dict[str, Any]]:
     """Google-dork listing search (site: LinkedIn / Indeed / ATS) via CLI."""
-    out_path = ROOT / "logs" / "agent_google_dork.json"
+    out_path = _ws_tmp("agent_google_dork.json")
     scrape_start(
         "google_dork",
         query=(looking_for or " | ".join(titles or []))[:180],
@@ -271,9 +283,9 @@ def _google_dork_search(
         "--limit",
         str(limit),
         "--max-dorks",
-        "6",
+        "10",
         "--per-dork",
-        "8",
+        "10",
         "--scrape-hits",
         str(out_path),
         "--format",
@@ -418,12 +430,19 @@ def _run_freehire_packs(
     strategies_run: list[str],
     strategy_results: dict[str, Any],
     all_jobs: list[dict[str, Any]],
+    pack_pages: dict[str, int] | None = None,
 ) -> None:
+    pack_pages = pack_pages if pack_pages is not None else {}
     for pack in packs:
         strategies_run.append(f"freehire:{pack.id}")
+        # Walk deeper into each pack's results every run instead of re-reading page 1
+        page = int(pack_pages.get(pack.id) or 1)
         try:
-            fr = run_freehire_pack(pack, timeout=timeout, with_description=True)
+            fr = run_freehire_pack(pack, timeout=timeout, with_description=True, page=page)
+            if fr.get("ok"):
+                pack_pages[pack.id] = 1 if (not fr.get("hits") or page >= 8) else page + 1
             strategy_results[pack.id] = {
+                "page": page,
                 "ok": fr.get("ok"),
                 "hits": fr.get("hits", 0),
                 "total": fr.get("total_available", 0),
@@ -627,6 +646,7 @@ def run_job_discovery(
         strategies_run=strategies_run,
         strategy_results=strategy_results,
         all_jobs=all_jobs,
+        pack_pages=state.setdefault("pack_pages", {}),
     )
 
     # --- Strategy 1b: JobSpy Indeed/LinkedIn (any profession — Job-API style) ---
@@ -816,6 +836,7 @@ def run_job_discovery(
                 strategies_run=strategies_run,
                 strategy_results=strategy_results,
                 all_jobs=all_jobs,
+                pack_pages=state.setdefault("pack_pages", {}),
             )
         # Wider JobSpy sweep for any profession when still dry
         if jobspy_queries:

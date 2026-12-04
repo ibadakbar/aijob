@@ -15,6 +15,7 @@ import streamlit as st
 
 LS_KEY_PREFIX = "ujfa_ws_"
 LS_KEY_LEGACY = "ujfa_workspace_v1"
+LS_CURRENT = "ujfa_current_ws"  # pointer: which workspace this browser uses
 _MAX_FILE_BYTES = 900_000  # ~0.9 MB each (base64 fits typical 5 MB quota)
 _MAX_TOTAL_BYTES = 3_200_000
 
@@ -39,14 +40,15 @@ def _ls_get(*, component_key: str, slug: str | None = None) -> Any:
         return None
     from streamlit_js_eval import streamlit_js_eval
 
-    key = _ls_key(slug)
-    return streamlit_js_eval(
-        js_expressions=(
-            f"(localStorage.getItem({json.dumps(key)}) "
-            f"|| localStorage.getItem({json.dumps(LS_KEY_LEGACY)}))"
-        ),
-        key=component_key,
-    )
+    if slug:
+        expr = f"localStorage.getItem({json.dumps(_ls_key(slug))})"
+    else:
+        # This browser's own last workspace (never another user's / the shared default)
+        expr = (
+            f"(function(){{var c=localStorage.getItem({json.dumps(LS_CURRENT)});"
+            f"return c ? localStorage.getItem({json.dumps(LS_KEY_PREFIX)}+c) : null;}})()"
+        )
+    return streamlit_js_eval(js_expressions=expr, key=component_key)
 
 
 def _ls_set(payload: dict[str, Any], *, component_key: str) -> Any:
@@ -59,6 +61,7 @@ def _ls_set(payload: dict[str, Any], *, component_key: str) -> Any:
     return streamlit_js_eval(
         js_expressions=(
             f"localStorage.setItem({json.dumps(key)}, {json.dumps(raw)}); "
+            f"localStorage.setItem({json.dumps(LS_CURRENT)}, {json.dumps(key[len(LS_KEY_PREFIX):])}); "
             f"localStorage.removeItem({json.dumps(LS_KEY_LEGACY)}); "
             f"{json.dumps('ok')}"
         ),
@@ -130,7 +133,10 @@ def restore_pack(pack: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(pack, dict):
         return {"ok": False, "error": "invalid pack"}
 
+    from agent.profile.workspace import bind_request_workspace
+
     slug_raw = str(pack.get("slug") or "default").strip() or "default"
+    bind_request_workspace(slug_raw)
     switch_workspace(slug_raw)
 
     profile = pack.get("profile")

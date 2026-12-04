@@ -40,13 +40,26 @@ from agent.profile.workspace import slugify
 _FILL_FROM_DOC = frozenset({"cv", "linkedin", "projects"})
 
 
+def _clear_form_widgets() -> None:
+    """Forget typed-in form values so freshly autofilled CV values show up."""
+    for k in list(st.session_state.keys()):
+        if str(k).startswith("FormSubmitter:") or str(k).startswith("$$WIDGET_ID"):
+            st.session_state.pop(k, None)
+
+
 def _maybe_auto_nickname_from_name(name: str) -> str | None:
     """If still on default, switch session (+ disk) to a nickname from CV name."""
+    from agent.dashboard.session_workspace import is_guest_slug
+    from agent.profile.workspace import WORKSPACES
+
     active = get_session_slug()
-    if active not in ("default", ""):
+    if not is_guest_slug(active):
         return None
     nick = slugify(name)
-    if not nick or nick == "default":
+    if not nick or nick == "default" or nick.startswith("guest-"):
+        return None
+    # Never drop a newcomer into an existing workspace that already has someone's listings
+    if (WORKSPACES / nick / "opportunities.xlsx").exists():
         return None
     set_session_slug(nick, sync_disk_active=True)
     return nick
@@ -63,16 +76,26 @@ def _hunt_with_progress(p: UserProfile) -> dict:
         stages.append(stage)
         label = {
             "queued": "Queued hunt…",
-            "sources": f"Searching boards ({extra.get('looking_for') or 'your profile'})…",
+            "sources": f"Searching for {extra.get('looking_for') or 'your profile'}…",
+            "jobs": "1/3 Searching job boards…",
+            "jobs_done": f"Jobs: +{extra.get('added', 0)} new",
+            "clients": "2/3 Searching client posts (Reddit, HN, Freelancer.com, web posts)…",
+            "clients_done": f"Client leads: +{extra.get('added', 0)} new",
+            "contacts": "3/3 Finding published emails & phones…",
+            "contacts_done": f"Contacts found for {extra.get('found', 0)} leads",
             "writing_excel": f"Writing Excel (+{extra.get('added', 0)} new)…",
             "done": "Done",
             "skipped": f"Skipped: {extra.get('reason') or '—'}",
             "error": f"Error: {extra.get('error') or '—'}",
         }.get(stage, stage)
         st.session_state["_hunt_stage_label"] = label
+        try:
+            st.write(label)
+        except Exception:  # noqa: BLE001
+            pass
 
     with st.status(
-        "Starting continuous hunt (Freehire / JobSpy / dorks / more) — first pass 30–90s…",
+        "Hunting jobs, client leads and contacts for your profile — first pass 2–5 min…",
         expanded=True,
     ) as status:
         outcome = save_profile_and_hunt(p, slug=slug, progress=_cb)
@@ -90,8 +113,12 @@ def _hunt_with_progress(p: UserProfile) -> dict:
             if continuous and (alive or already):
                 if already and disc.get("reason") == "already_running_continuous":
                     status.update(
-                        label="Already RUNNING — keeps searching your profile until Stop",
+                        label="Searching for you now — results in about 2–6 minutes",
                         state="complete",
+                    )
+                    st.session_state["hunt_notice"] = (
+                        f"**Searching now for `{slug}`** — jobs, then client leads, then "
+                        "emails/phones. New listings appear in about 2–6 minutes."
                     )
                 else:
                     status.update(
@@ -221,8 +248,9 @@ def render_my_agent_setup() -> None:
     # ----- Documents -----
     st.markdown("### Upload documents (autofills the form below)")
     st.caption(
-        "Upload your **CV** (PDF/DOCX/TXT). We extract name, email, titles, skills. "
-        "Images are stored only (no OCR). Empty fields only are filled — edit anything after."
+        "Upload your **CV** (PDF/DOCX/TXT) — the form below fills itself right away "
+        "(name, email, phone, location, links, headline, titles, skills, Looking-for). "
+        "Images are stored only (no OCR). Empty fields only are filled — edit anything, then Save."
     )
     types = sorted({e.lstrip(".") for e in ALLOWED_EXT if e != ".json"})
     for cat, label, help_text in DOC_CATEGORIES:
@@ -237,8 +265,13 @@ def render_my_agent_setup() -> None:
                 accept_multiple_files=False,
                 key=f"setup_doc_up_{cat}",
             )
-            if up and st.button(f"Save to {cat}", key=f"setup_doc_save_{cat}"):
-                path = save_upload(up.name, up.getvalue(), category=cat)
+            # Process a newly chosen file right away (no extra click needed);
+            # the button stays for re-reading the same file again.
+            _sig = f"{get_session_slug()}|{up.name}|{up.size}" if up else ""
+            _new_file = bool(up) and st.session_state.get(f"_setup_doc_done_{cat}") != _sig
+            if up and (_new_file or st.button(f"Read again → {cat}", key=f"setup_doc_save_{cat}")):
+                st.session_state[f"_setup_doc_done_{cat}"] = _sig
+                path = save_upload(up.name, up.getvalue(), category=cat, slug=get_session_slug())
                 result = process_upload(path, apply_to_profile=False, category=cat)
                 if result.get("ok"):
                     sug = result.get("suggestions") or {}
@@ -246,9 +279,11 @@ def render_my_agent_setup() -> None:
                         moved = _maybe_auto_nickname_from_name(str(sug.get("name") or ""))
                         if moved:
                             st.session_state["setup_auto_nick"] = moved
-                            path = save_upload(up.name, up.getvalue(), category=cat)
+                            st.session_state[f"_setup_doc_done_{cat}"] = f"{moved}|{up.name}|{up.size}"
+                            path = save_upload(up.name, up.getvalue(), category=cat, slug=moved)
                     if cat in _FILL_FROM_DOC and sug:
                         apply_suggestions_to_profile(sug, overwrite_empty_only=True)
+                        _clear_form_widgets()
                         st.session_state["setup_last_fill"] = _format_fill_summary(sug)
                         st.session_state["setup_last_file"] = path.name
                         st.session_state["setup_last_confidence"] = sug.get("confidence") or {}
@@ -549,8 +584,8 @@ def render_my_agent_setup() -> None:
     m[3].metric("Clients", stats.get("clients", 0))
 
     st.caption(
-        "**Start** = first search now, then keeps rotating methods (Freehire, JobSpy, "
-        "dorks, visa/ATS, …) until **Stop**."
+        "**Start** = searches jobs, client leads and contacts for your profile now, then keeps "
+        "searching in the background until **Stop**."
     )
     b1, b2, b3 = st.columns(3)
     if b1.button("Preview search packs"):
@@ -589,9 +624,34 @@ def render_my_agent_setup() -> None:
             st.session_state["dashboard_page"] = "Overview"
             st.rerun()
     if b3.button("Stop", key="setup_stop_btn", disabled=not alive):
-        stop_continuous_hunt()
-        st.session_state["setup_hunt_msg"] = "Agent stopped — no more background searches."
+        st.session_state.pop("hunt_notice", None)
+        stop_continuous_hunt(get_session_slug())
+        st.session_state["setup_hunt_msg"] = "Stopped — no more background searches for you."
         st.rerun()
+
+    st.caption("Or run one part now:")
+    o1, o2, o3 = st.columns(3)
+    _one = None
+    if o1.button("Find jobs now", disabled=not ready, key="setup_one_jobs"):
+        _one = ("jobs", "Searching job boards for your profile…")
+    if o2.button("Find client leads now", disabled=not ready, key="setup_one_clients"):
+        _one = ("clients", "Searching client posts for your profile…")
+    if o3.button("Find emails & phones now", key="setup_one_contacts"):
+        _one = ("contacts", "Reading public contact pages of your leads…")
+    if _one:
+        from agent.dashboard.discover import run_inline_discovery
+
+        with st.spinner(_one[1]):
+            res = run_inline_discovery(engine=_one[0], slug=get_session_slug())
+        part = (res.get("parts") or {}).get(_one[0]) or {}
+        if res.get("busy"):
+            st.warning(res.get("error") or "A search is already running for you.")
+        elif part.get("error"):
+            st.error(part.get("error"))
+        elif _one[0] == "contacts":
+            st.success(f"Checked {part.get('checked', 0)} leads · found contacts for {part.get('found', 0)}")
+        else:
+            st.success(f"+{part.get('added', 0)} new · kept {part.get('kept', 0)}")
     if alive:
         st.success(
             f"Agent ON (pid {live_status().get('pid')}) — leave this page; it keeps hunting."

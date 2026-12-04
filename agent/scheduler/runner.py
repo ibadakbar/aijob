@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agent.activity_log import banner, engine_done, engine_start, note
+from agent.activity_log import banner, engine_done, engine_start, note, user_marker
 from agent.discovery.agencies.collect import run_agency_discovery
 from agent.discovery.clients.hunt import run_client_discovery
 from agent.discovery.clients.ingest import ingest_leads_store, run_leads_discover
@@ -105,15 +105,26 @@ def live_status() -> dict[str, Any]:
 def _agent_code_mtime() -> float:
     """Newest mtime under agent/ — used to force worker reload after code fixes."""
     newest = 0.0
-    root = ROOT / "agent"
-    if not root.is_dir():
-        return newest
-    for p in root.rglob("*.py"):
-        try:
-            newest = max(newest, p.stat().st_mtime)
-        except OSError:
+    for root in (ROOT / "agent", ROOT / "leads"):
+        if not root.is_dir():
             continue
+        for p in root.rglob("*.py"):
+            try:
+                newest = max(newest, p.stat().st_mtime)
+            except OSError:
+                continue
     return newest
+
+
+def _worker_is_stale(state: dict[str, Any]) -> bool:
+    """True when agent code changed after the running worker started."""
+    started = str(state.get("started_at") or "")
+    if not started:
+        return False
+    try:
+        return _agent_code_mtime() > datetime.fromisoformat(started).timestamp() + 1
+    except ValueError:
+        return False
 
 
 def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
@@ -126,6 +137,10 @@ def start_agent_process(*, force_restart: bool = False) -> dict[str, Any]:
     did_restart = False
     if is_agent_alive():
         state = load_state()
+        # Code updated since this worker started? Restart it on Start so the
+        # newest fixes load (armed users list is kept in the control file).
+        if want_continuous() and not force_restart and _worker_is_stale(state):
+            force_restart = True
         # Continuous mode: leave the running agent alone (user must not re-Start forever)
         if want_continuous() and not force_restart:
             cur = load_control()
@@ -340,20 +355,45 @@ def focus_hunt_slug() -> str:
     return str(load_control().get("focus_slug") or "").strip()
 
 
+def armed_slugs() -> list[str]:
+    """Every user (nickname) who pressed Start and has not pressed Stop yet."""
+    ctrl = load_control()
+    raw = ctrl.get("armed") or []
+    out = [str(s).strip() for s in raw if str(s).strip()] if isinstance(raw, list) else []
+    if not out and ctrl.get("continuous") and str(ctrl.get("focus_slug") or "").strip():
+        out = [str(ctrl.get("focus_slug")).strip()]
+    return out
+
+
 def arm_continuous_hunt(*, slug: str) -> None:
-    """Mark hunt as continuous for this nickname until Stop."""
+    """Mark hunt as continuous for this nickname until Stop (many users can be armed)."""
     from agent.profile.workspace import slugify
 
+    s = slugify(slug)
+    armed = [x for x in armed_slugs() if x != s] + [s]
     set_control(
         "run_now",
         continuous=True,
-        focus_slug=slugify(slug),
+        focus_slug=s,
+        armed=armed[-50:],
     )
 
 
-def disarm_continuous_hunt() -> None:
-    """User pressed Stop — do not respawn."""
-    set_control("stop", continuous=False)
+def disarm_continuous_hunt(slug: str | None = None) -> list[str]:
+    """User pressed Stop. With a slug only that user stops; the agent keeps
+    hunting for other users. Returns the users still armed."""
+    from agent.profile.workspace import slugify
+
+    if slug:
+        s = slugify(slug)
+        remaining = [x for x in armed_slugs() if x != s]
+    else:
+        remaining = []
+    if remaining:
+        set_control("run", continuous=True, focus_slug=remaining[-1], armed=remaining)
+    else:
+        set_control("stop", continuous=False, armed=[])
+    return remaining
 
 
 def load_state() -> dict[str, Any]:
@@ -436,17 +476,22 @@ class AgentRunner:
         try:
             from agent.profile.workspace import get_active_slug, list_ready_slugs, slugify
 
+            armed = armed_slugs()
+            if armed and want_continuous():
+                # Hosted site: rotate every user who pressed Start
+                ready_set = set(list_ready_slugs())
+                return [slugify(s) for s in armed if slugify(s) in ready_set]
             focus = focus_hunt_slug()
             if focus:
                 return [slugify(focus)]
             ready = list_ready_slugs()
             active = get_active_slug()
-            # Default: active nickname only (not every workspace on disk)
-            if active:
+            # Default: active nickname only, and only if its profile is filled in
+            if active and active in ready:
                 return [active]
-            return ready[:1] or ["default"]
+            return []
         except Exception:  # noqa: BLE001
-            return ["default"]
+            return []
 
     def _run_jobs_for_slug(self, slug: str, jobs_cfg: dict[str, Any]) -> dict[str, Any]:
         """Hunt one workspace using its own profile + Excel workbook."""
@@ -455,6 +500,7 @@ class AgentRunner:
         from agent.profile.normalize import prepare_profile_for_hunt
         from agent.profile.workspace import workspace_context
 
+        user_marker(slug)
         with workspace_context(slug):
             store = store_for_active()
             store.ensure_workbook()
@@ -522,6 +568,82 @@ class AgentRunner:
             self.store = store
             return out
 
+    def _run_engine_for_slug(self, slug: str, key: str, **overrides: Any) -> dict[str, Any]:
+        """Run one non-job engine for one user's workspace (their profile + workbook)."""
+        from agent.profile.loader import get_active_profile, store_for_active
+        from agent.profile.match import plan_engines
+        from agent.profile.workspace import workspace_context
+
+        plan_key = {"leads": "leads_ingest", "companies": "ats"}.get(key, key)
+        user_marker(slug)
+        with workspace_context(slug):
+            store = store_for_active()
+            store.ensure_workbook()
+            plan = plan_engines(get_active_profile(refresh=True))
+            if not plan.get(plan_key):
+                return {"ok": True, "skipped": True, "slug": slug, "reason": "not_planned_for_profile"}
+            ccfg = self._engines.get("clients") or {}
+            ecfg = self._engines.get("enrichment") or {}
+            kcfg = self._engines.get("companies") or {}
+            if key == "clients":
+                out = run_client_discovery(
+                    store,
+                    limit=int(overrides.get("limit") or ccfg.get("limit", 50)),
+                    discover=bool(overrides.get("discover", ccfg.get("discover", True))),
+                    prompt=str(ccfg.get("prompt") or "") or None,
+                )
+            elif key == "enrichment":
+                out = run_contact_chain_enrichment(
+                    store, limit=int(overrides.get("limit") or ecfg.get("limit", 20))
+                )
+            elif key in ("ats", "companies"):
+                out = run_ats_deep_crawl(
+                    store,
+                    limit=int(kcfg.get("limit", 25)),
+                    since=str(kcfg.get("since", "7d")),
+                    harvest=bool(kcfg.get("harvest", False)),
+                )
+            elif key == "leads":
+                out = ingest_leads_store(store)
+            elif key == "founders":
+                out = run_founder_discovery(store)
+            elif key == "recruiters":
+                out = run_recruiter_discovery(store)
+            elif key == "agencies":
+                out = run_agency_discovery(store)
+            else:
+                return {"ok": False, "error": f"unknown engine {key}", "slug": slug}
+            self.store = store
+            if isinstance(out, dict):
+                out.setdefault("slug", slug)
+            return out if isinstance(out, dict) else {"ok": True, "result": out, "slug": slug}
+
+    def _engine_all_slugs(self, key: str, **overrides: Any) -> dict[str, Any]:
+        """Run an engine for every user being hunted; sum the counts."""
+        per: list[dict[str, Any]] = []
+        for slug in self._ready_hunt_slugs():
+            try:
+                per.append(self._run_engine_for_slug(slug, key, **overrides))
+            except Exception as exc:  # noqa: BLE001
+                self.log.exception("%s failed for workspace %s: %s", key, slug, exc)
+                per.append({"slug": slug, "ok": False, "error": str(exc)})
+
+        def _n(d: dict[str, Any], k: str) -> int:
+            try:
+                return int(d.get(k) or 0)
+            except (TypeError, ValueError):
+                return 0
+
+        return {
+            "ok": True,
+            "workspaces": [p.get("slug") for p in per],
+            "by_workspace": per,
+            "added": sum(_n(p, "added") for p in per),
+            "kept": sum(_n(p, "kept") for p in per),
+            "fetched": sum(_n(p, "fetched") for p in per),
+            "enriched": sum(_n(p, "enriched") for p in per),
+        }
+
     def run_once(self, engine: str = "all") -> dict[str, Any]:
         # Re-bind workbook + profile workspace each cycle (Setup may have changed)
         profile = None
@@ -573,20 +695,9 @@ class AgentRunner:
         elif engine in ("all", "jobs"):
             results["jobs"] = {"ok": True, "skipped": True, "reason": "jobs_engine_disabled"}
 
-        if (
-            plan.get("ats")
-            and engine in ("all", "ats", "jobs")
-            and self._engine_on("companies", True)
-        ):
-            self.log.info("Running ATS/careers deep crawl")
-            results["ats"] = run_ats_deep_crawl(
-                self.store,
-                limit=int((self._engines.get("companies") or {}).get("limit", 25)),
-                since=str((self._engines.get("companies") or {}).get("since", "7d")),
-                harvest=bool((self._engines.get("companies") or {}).get("harvest", False)),
-            )
-        elif engine in ("all", "ats", "jobs"):
-            results["ats"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+        # Every other engine runs per user workspace (their profile decides what runs)
+        if engine in ("all", "ats", "jobs") and self._engine_on("companies", True):
+            results["ats"] = self._engine_all_slugs("ats")
 
         if (
             plan.get("leads_bridge")
@@ -598,54 +709,18 @@ class AgentRunner:
             cfg_prompt = str((self._engines.get("leads_bridge") or {}).get("prompt") or "").strip()
             prompt = cfg_prompt or None
             results["leads_discover"] = run_leads_discover(prompt=prompt, store=self.store)
-            if plan.get("leads_ingest"):
-                results["leads_ingest"] = ingest_leads_store(self.store)
-        elif engine in ("all", "leads"):
-            results["leads"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+        if engine in ("all", "leads") and self._engine_on("leads_bridge", True):
+            results["leads_ingest"] = self._engine_all_slugs("leads")
 
-        if plan.get("clients") and engine in ("all", "clients") and self._engine_on("clients", True):
-            self.log.info("Running client hunter")
-            ccfg = self._engines.get("clients") or {}
-            results["clients"] = run_client_discovery(
-                self.store,
-                limit=int(ccfg.get("limit", 50)),
-                discover=bool(ccfg.get("discover", True)),
-                prompt=str(ccfg.get("prompt") or "") or None,
-            )
-        elif engine in ("all", "clients"):
-            results["clients"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
+        for key in ("clients", "founders", "recruiters", "agencies"):
+            if engine in ("all", key) and self._engine_on(key, True):
+                self.log.info("Running %s hunter", key)
+                results[key] = self._engine_all_slugs(key)
 
-        if plan.get("founders") and engine in ("all", "founders") and self._engine_on("founders", True):
-            results["founders"] = run_founder_discovery(self.store)
-        elif engine in ("all", "founders"):
-            results["founders"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
-
-        if (
-            plan.get("recruiters")
-            and engine in ("all", "recruiters")
-            and self._engine_on("recruiters", True)
-        ):
-            results["recruiters"] = run_recruiter_discovery(self.store)
-        elif engine in ("all", "recruiters"):
-            results["recruiters"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
-
-        if plan.get("agencies") and engine in ("all", "agencies") and self._engine_on("agencies", True):
-            results["agencies"] = run_agency_discovery(self.store)
-        elif engine in ("all", "agencies"):
-            results["agencies"] = {"ok": True, "skipped": True, "reason": "non_software_profile"}
-
-        if (
-            plan.get("enrichment")
-            and engine in ("all", "enrichment", "enrich")
-            and self._engine_on("enrichment", True)
-        ):
+        if engine in ("all", "enrichment", "enrich") and self._engine_on("enrichment", True):
             self.log.info("Running public contact-chain enrichment")
-            ecfg = self._engines.get("enrichment") or {}
-            results["enrichment"] = run_contact_chain_enrichment(
-                self.store,
-                limit=int(ecfg.get("limit", 20)),
-            )
-        if engine in ("all", "ingest_only") and plan.get("leads_ingest"):
+            results["enrichment"] = self._engine_all_slugs("enrichment")
+        if engine == "ingest_only" and plan.get("leads_ingest"):
             results["leads_ingest"] = ingest_leads_store(self.store)
         return results
 
@@ -753,13 +828,13 @@ class AgentRunner:
             any_ready = bool(self._ready_hunt_slugs())
             workers: list[tuple[str, int, str, Any, bool]] = [
                 ("jobs", self.intervals["jobs"], "jobs", _jobs_worker, any_ready),
-                ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store), bool(plan.get("ats"))),
-                ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store), bool(plan.get("leads_ingest"))),
-                ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(self.store, discover=False), bool(plan.get("clients"))),
-                ("founders", self.intervals["founders"], "founders", lambda: run_founder_discovery(self.store), bool(plan.get("founders"))),
-                ("recruiters", self.intervals["recruiters"], "recruiters", lambda: run_recruiter_discovery(self.store), bool(plan.get("recruiters"))),
-                ("agencies", self.intervals["agencies"], "agencies", lambda: run_agency_discovery(self.store), bool(plan.get("agencies"))),
-                ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", _enrich_worker, bool(plan.get("enrichment"))),
+                ("ats", self.intervals["ats"], "companies", lambda: self._engine_all_slugs("ats"), any_ready),
+                ("leads", self.intervals["leads"], "leads_bridge", lambda: self._engine_all_slugs("leads"), any_ready),
+                ("clients", self.intervals["clients"], "clients", lambda: self._engine_all_slugs("clients"), any_ready),
+                ("founders", self.intervals["founders"], "founders", lambda: self._engine_all_slugs("founders"), any_ready),
+                ("recruiters", self.intervals["recruiters"], "recruiters", lambda: self._engine_all_slugs("recruiters"), any_ready),
+                ("agencies", self.intervals["agencies"], "agencies", lambda: self._engine_all_slugs("agencies"), any_ready),
+                ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", lambda: self._engine_all_slugs("enrichment"), any_ready),
             ]
             for key, interval, eng_name, fn, allowed in workers:
                 if not allowed:

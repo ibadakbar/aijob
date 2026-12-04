@@ -120,6 +120,11 @@ def save_summary(*, added: int = 0, updated: int = 0, kept: int = 0, dropped: in
     )
 
 
+def user_marker(slug: str) -> None:
+    """Marks which user's workspace the next engine lines belong to (live panel)."""
+    _write(f"USER ▶ {slug}")
+
+
 def note(msg: str) -> None:
     _write(f"INFO  · {msg}")
 

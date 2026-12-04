@@ -66,7 +66,7 @@ def _bun() -> str | None:
     return None
 
 
-def _http_search(pack: QueryPack, *, timeout: int, with_description: bool) -> dict[str, Any]:
+def _http_search(pack: QueryPack, *, timeout: int, with_description: bool, page: int = 1) -> dict[str, Any]:
     """Call freehire public JSON API via httpx (works on Streamlit Cloud)."""
     try:
         import httpx
@@ -74,12 +74,14 @@ def _http_search(pack: QueryPack, *, timeout: int, with_description: bool) -> di
         return {"ok": False, "jobs": [], "hits": 0, "error": "httpx not installed", "query": pack.freehire_q}
 
     extra = dict(pack.freehire_extra or {})
-    limit = int(extra.pop("limit", 18) or 18)
+    # wider page + walk deeper each cycle = more NEW ads instead of the same top 18
+    limit = max(30, min(int(extra.pop("limit", 30) or 30), 40))
     jobage = int(extra.pop("jobage", 21) or 21)
+    offset = max(0, (int(page or 1) - 1) * limit)
     params: list[tuple[str, str]] = [
         ("q", pack.freehire_q or "job"),
-        ("limit", str(max(1, min(limit, 40)))),
-        ("offset", "0"),
+        ("limit", str(limit)),
+        ("offset", str(offset)),
     ]
     if jobage > 0 and jobage < 9999:
         params.append(("posted_within_days", str(jobage)))
@@ -183,7 +185,7 @@ def _http_search(pack: QueryPack, *, timeout: int, with_description: bool) -> di
     }
 
 
-def _cli_search(pack: QueryPack, *, timeout: int, with_description: bool) -> dict[str, Any]:
+def _cli_search(pack: QueryPack, *, timeout: int, with_description: bool, page: int = 1) -> dict[str, Any]:
     bun = _bun()
     if not bun or not CLI.is_file():
         return {
@@ -206,7 +208,7 @@ def _cli_search(pack: QueryPack, *, timeout: int, with_description: bool) -> dic
     ]
     extra = dict(pack.freehire_extra or {})
     if "limit" in extra:
-        cmd.extend(["--limit", str(extra.pop("limit"))])
+        cmd.extend(["--limit", str(max(30, int(extra.pop("limit"))))])  # wider page = more new ads
     if "jobage" in extra:
         cmd.extend(["--jobage", str(extra.pop("jobage"))])
     if "remote" in extra:
@@ -223,6 +225,8 @@ def _cli_search(pack: QueryPack, *, timeout: int, with_description: bool) -> dic
         cmd.extend(["--skill", str(extra.pop("skill"))])
     if not with_description:
         cmd.append("--no-description")
+    if page and int(page) > 1:
+        cmd.extend(["--page", str(int(page))])
 
     try:
         proc = subprocess.run(
@@ -294,6 +298,7 @@ def run_freehire_pack(
     *,
     timeout: int = 90,
     with_description: bool = True,
+    page: int = 1,
 ) -> dict[str, Any]:
     """Run one freehire search pack. Prefer HTTP (Cloud); fall back to bun CLI."""
     scrape_start(
@@ -301,14 +306,14 @@ def run_freehire_pack(
         query=pack.freehire_q,
         note=f"{pack.label} | approach={pack.approach}",
     )
-    http = _http_search(pack, timeout=timeout, with_description=with_description)
+    http = _http_search(pack, timeout=timeout, with_description=with_description, page=page)
     if http.get("ok") and (http.get("jobs") or http.get("hits", 0) >= 0):
         # Prefer HTTP even on empty hits if request succeeded
         if http.get("ok"):
             scrape_done(f"freehire:{pack.id}", hits=len(http.get("jobs") or []), samples=http.get("jobs") or [])
             return http
 
-    cli = _cli_search(pack, timeout=timeout, with_description=with_description)
+    cli = _cli_search(pack, timeout=timeout, with_description=with_description, page=page)
     if cli.get("ok"):
         scrape_done(f"freehire:{pack.id}", hits=len(cli.get("jobs") or []), samples=cli.get("jobs") or [])
         return cli

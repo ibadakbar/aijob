@@ -46,6 +46,7 @@ def apply_quality_gates(
     enforce_path: bool = True,
     check_mx: bool = False,
     allow_excel_refresh: bool = True,
+    profile_match: str = "title",
 ) -> GateResult:
     """Filter + enrich records. Call before upsert_opportunities."""
     index = index_from_excel_rows(existing_rows or [])
@@ -78,6 +79,20 @@ def apply_quality_gates(
         profile = get_active_profile(refresh=True)
         profile_ready = profile_is_ready(profile)
         match_fn = record_matches_profile
+        if profile_match == "topic":
+            # Client posts: their titles are free text ("[Hiring] help with my thesis"),
+            # so match the user's titles/skills anywhere in the post, not only the title.
+            from agent.discovery.clients.public_boards import profile_criteria
+            from leads.engine.sources._client_signal import criteria_terms, matches_topic
+
+            _terms = criteria_terms(profile_criteria(profile=profile))
+
+            def match_fn(rec, _p, _terms=_terms):  # type: ignore[no-redef]
+                blob = " ".join(
+                    str(getattr(rec, a, "") or "")
+                    for a in ("role_or_title", "description", "required_skills", "evidence")
+                )
+                return matches_topic(blob, _terms)
     except Exception:  # noqa: BLE001
         match_load_error = True
 

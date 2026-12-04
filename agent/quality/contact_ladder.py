@@ -120,7 +120,7 @@ def extract_published_whatsapp(*blobs: str) -> str:
                 return got
         # Labeled WhatsApp: ... number
         labeled = re.search(
-            r"(?i)(?:whats?\s*app|whatsapp|wa)\s*[:#/\-]?\s*((?:\+|00)?[\d][\d\s\-().]{7,18}\d)",
+            r"(?i)(?:whats?\s*app|whatsapp|\bwa\b)\s*[:#/\-]?\s*((?:\+|00)?[\d][\d\s\-().]{7,18}\d)",
             text,
         )
         if labeled:

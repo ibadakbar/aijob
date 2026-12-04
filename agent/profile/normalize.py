@@ -24,6 +24,9 @@ def _clean_piece(raw: str) -> str:
     # Drop trailing "to contribute…" clauses
     s = re.split(r"(?i)\s+to\s+contribute\b", s, maxsplit=1)[0].strip()
     s = re.split(r"(?i)\s+where\s+i\s+can\b", s, maxsplit=1)[0].strip()
+    # Drop dangling joiners left by splitting "A, B, and C" ("and International Development")
+    s = re.sub(r"(?i)^(?:and|or|&|the|a|an|in|of|with|for)\s+", "", s).strip()
+    s = re.sub(r"(?i)\s+(?:and|or|&|the|a|an|in|of|with|for)$", "", s).strip(" .,-;:&")
     return s[:120]
 
 
@@ -97,7 +100,7 @@ def normalize_looking_for(
     raw = (looking or "").strip()
 
     if raw and not is_essay_looking_for(raw):
-        if " OR " in raw.upper() or "|" in raw:
+        if " OR " in raw.upper() or "|" in raw or "," in raw:
             candidates.extend(_pieces_from_looking(raw) or [raw[:200]])
         else:
             # Short role phrase already good
@@ -108,10 +111,10 @@ def normalize_looking_for(
     elif raw:
         candidates.extend(_pieces_from_looking(raw))
 
+    # Real job titles make the best search queries: put them before headline fragments
+    candidates.extend(titles_l)
     if headline_s:
         candidates.extend(_pieces_from_looking(headline_s) or [])
-
-    candidates.extend(titles_l)
     # Skills only if still thin
     if len([c for c in candidates if c]) < 2:
         candidates.extend(skills_l[:5])
@@ -123,6 +126,9 @@ def normalize_looking_for(
         if len(c) < 2 or _ESSAY_RE.search(c):
             continue
         if len(c.split()) > 8:
+            continue
+        # a lone lowercase word ("committed", "motivated") is not a role
+        if " " not in c and c.islower() and len(c) > 3:
             continue
         key = c.casefold()
         if key in seen:

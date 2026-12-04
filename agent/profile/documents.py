@@ -110,10 +110,10 @@ _PHONE_RE = re.compile(
     r"(?<!\d)(\+?\d[\d\s().-]{7,18}\d)(?!\d)"
 )
 _LINKEDIN_RE = re.compile(
-    r"https?://(?:www\.)?linkedin\.com/in/[A-Za-z0-9\-_%]+/?", re.I
+    r"(?:https?://)?(?:[a-z]{2,3}\.|www\.)?linkedin\.com/in/[A-Za-z0-9\-_%]+/?", re.I
 )
 _GITHUB_RE = re.compile(
-    r"https?://(?:www\.)?github\.com/[A-Za-z0-9\-]+/?", re.I
+    r"(?:https?://)?(?:www\.)?github\.com/[A-Za-z0-9\-]+/?", re.I
 )
 _URL_RE = re.compile(
     r"https?://(?!(?:www\.)?(?:linkedin|github|facebook|twitter|instagram)\.com)"
@@ -147,11 +147,15 @@ def _extract_identity(text: str) -> dict[str, str]:
     m = _LINKEDIN_RE.search(head)
     if m:
         linkedin = m.group(0).rstrip("/")
+        if not linkedin.lower().startswith("http"):
+            linkedin = "https://" + linkedin
 
     github = ""
     m = _GITHUB_RE.search(head)
     if m:
         github = m.group(0).rstrip("/")
+        if not github.lower().startswith("http"):
+            github = "https://" + github
 
     portfolio = ""
     for m in _URL_RE.finditer(head):
@@ -232,11 +236,15 @@ def _extract_identity(text: str) -> dict[str, str]:
             break
 
     industry = ""
+    # Ignore section headings ("EDUCATION", "Skills") so they are not read as the industry
+    head_no_headings = "\n".join(
+        ln for ln in head.splitlines() if len(ln.strip().split()) > 2 or ":" in ln
+    )
     ind_m = re.search(
         r"(?i)\b(software|accounting|finance|healthcare|nursing|education|"
         r"marketing|design|construction|logistics|retail|legal|hospitality|"
         r"engineering|information technology|IT|saas)\b",
-        head,
+        head_no_headings,
     )
     if ind_m:
         industry = ind_m.group(1).title()
@@ -509,7 +517,31 @@ def suggest_from_text(text: str, *, max_skills: int = 12) -> dict[str, Any]:
         if len(skills) >= max_skills:
             break
 
-    titles = [t for t in titles if len(t.split()) >= 2]
+    # Headline like "Senior Accountant | ACCA" also names the target role
+    for part in re.split(r"[|•·,/]", identity.get("headline") or ""):
+        part = part.strip()
+        if part and _TITLE_HINTS.search(part) and part.casefold() not in {x.casefold() for x in titles}:
+            titles.insert(0, part[:80])
+    # keep multi-word titles, and single-word roles like "Accountant", "Pharmacist"
+    titles = [t for t in titles if len(t.split()) >= 2 or len(t) >= 6][:6]
+    if not identity.get("industry"):
+        role_blob = " ".join(titles + [identity.get("headline") or ""]).casefold()
+        for pat, ind in (
+            (r"account|bookkeep|audit|tax|cpa|acca|financ|payroll", "Accounting & Finance"),
+            (r"nurse|doctor|physician|pharmac|medical|clinic|care", "Healthcare"),
+            (r"software|developer|engineer|devops|full.?stack|front.?end|back.?end|programmer", "Software / IT"),
+            (r"design|ux|ui|graphic|illustrat", "Design"),
+            (r"teach|tutor|lecturer|professor|instructor", "Education"),
+            (r"market|seo|social media|content|brand|growth", "Marketing"),
+            (r"sales|business development|account executive", "Sales"),
+            (r"civil|mechanical|electrical|architect|construction", "Engineering & Construction"),
+            (r"writer|editor|copywrit|journalist|translat", "Writing & Media"),
+            (r"lawyer|legal|paralegal|attorney", "Legal"),
+            (r"hr|recruit|talent|people", "Human Resources"),
+        ):
+            if re.search(pat, role_blob):
+                identity["industry"] = ind
+                break
 
     from agent.profile.normalize import normalize_looking_for
 

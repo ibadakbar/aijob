@@ -346,10 +346,11 @@ def _run_start_continuous() -> None:
             out.get("agent_alive") or out.get("already_running")
         ):
             if disc.get("reason") == "already_running_continuous":
-                status.update(label="Already RUNNING until Stop", state="complete")
-                st.success(
-                    f"Agent already ON (pid {(out.get('start') or {}).get('pid')}) — "
-                    "no need to Start again. Press Stop only when you want it to end."
+                status.update(label="Searching for you now", state="complete")
+                st.session_state["hunt_notice"] = (
+                    f"**Searching now for `{get_session_slug()}`** — jobs, then client leads, then "
+                    "emails/phones. New listings appear below in about 2–6 minutes. "
+                    "You don't need to press Start again."
                 )
             else:
                 status.update(
@@ -384,12 +385,63 @@ def _run_start_continuous() -> None:
     st.rerun()
 
 
+if st.session_state.get("hunt_notice"):
+    st.success(st.session_state["hunt_notice"])
+
+
+def _live_hunt_panel() -> None:
+    """Step-by-step live view of what the agent is doing for THIS user (auto-refresh)."""
+    try:
+        from agent.dashboard.live_steps import parse_round, read_tail, render_markdown
+        from agent.scheduler.runner import armed_slugs, is_agent_alive
+
+        slug = get_session_slug()
+        alive = is_agent_alive()
+        if not (alive and slug in armed_slugs()):
+            try:
+                from agent.profile.loader import get_profile
+                from agent.profile.match import profile_is_ready
+
+                if profile_is_ready(get_profile(slug)):
+                    st.info("⏸️ **Agent is OFF for you.** Press **Start** below to begin searching.")
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        n = int(session_store().get_statistics().get("total_opportunities") or 0)
+        try:
+            box = st.container(border=True)
+        except TypeError:
+            box = st.container()
+        with box:
+            st.markdown(
+                f"### 🟢 Agent is ON and searching for you\n"
+                f"Saved so far: **{n}** · this list updates by itself every 20 seconds"
+            )
+            info = parse_round(read_tail(ROOT / "logs" / "agent_activity.log"), slug)
+            st.markdown(render_markdown(info, agent_alive=alive))
+            st.caption(
+                "It repeats these steps on its own until you press Stop "
+                "(jobs about every 12 min, client leads every 20 min, emails & phones every 30 min)."
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+if hasattr(st, "fragment"):
+    st.fragment(run_every=20)(_live_hunt_panel)()
+else:
+    _live_hunt_panel()
+
 _bs1, _bs2 = st.columns(2)
 if _bs1.button("Start", type="primary", key="banner_start_agent"):
     _run_start_continuous()
 if _bs2.button("Stop", key="banner_stop_agent", disabled=not _agent_live.get("alive")):
-    stop_continuous_hunt()
-    st.warning("Agent stopped.")
+    st.session_state.pop("hunt_notice", None)
+    _stop_out = stop_continuous_hunt(get_session_slug())
+    st.warning(
+        "Stopped for you."
+        + (" (Agent keeps running for other users.)" if _stop_out.get("others_still_hunting") else "")
+    )
     st.rerun()
 
 _HIDE_EXPIRED = frozenset({"expired", "closed", "rejected", "withdrawn"})
@@ -450,8 +502,9 @@ if st.sidebar.button(
     key="sidebar_stop_agent",
     disabled=_cloud or not _side_st.get("alive"),
 ):
-    stop_continuous_hunt()
-    st.sidebar.warning("Stopped")
+    st.session_state.pop("hunt_notice", None)
+    stop_continuous_hunt(get_session_slug())
+    st.sidebar.warning("Stopped for you")
     st.rerun()
 
 if st.sidebar.button("Backup workbook"):
@@ -465,21 +518,21 @@ st.sidebar.divider()
 if st.sidebar.button(
     "Clean",
     type="primary",
-    help="Wipe all jobs/Excel/profile/uploads and reset agent to empty default",
+    help="Wipe YOUR jobs/Excel/profile/uploads (other users are not touched)",
 ):
     st.session_state["confirm_clean"] = True
 
 if st.session_state.get("confirm_clean"):
     st.sidebar.warning(
-        "Delete **all** jobs, Excel sheets, uploaded docs, profile, and agent state? "
-        "This cannot be undone."
+        f"Delete **your** (`{get_session_slug()}`) jobs, leads, uploaded docs and profile? "
+        "This cannot be undone. Other users are not touched."
     )
     cy, cn = st.sidebar.columns(2)
     if cy.button("Yes, clean all", key="confirm_clean_yes"):
-        # Stop agent + wipe workspaces / Excel / profile to factory default
-        from tools.reset_agent_clean import reset_to_clean
+        # Hosted site: wipe only THIS user's workspace, never everyone's
+        from tools.reset_agent_clean import reset_workspace
 
-        summary = reset_to_clean(wipe_library=True, stop_agent=True)
+        summary = reset_workspace(get_session_slug())
         # Clear browser localStorage backup so refresh does not restore old jobs/profile
         try:
             from streamlit_js_eval import streamlit_js_eval
@@ -502,7 +555,9 @@ if st.session_state.get("confirm_clean"):
                 del st.session_state[k]
         st.session_state["setup_wizard_step"] = 1
         st.session_state["dashboard_page"] = "My Agent Setup"
-        set_session_slug("default", sync_disk_active=True)
+        from agent.dashboard.session_workspace import new_guest_slug
+
+        set_session_slug(new_guest_slug(), sync_disk_active=False)
         st.session_state["clean_done_msg"] = (
             "Cleaned. Empty workspace `default` · workbook ready · "
             "profile empty. Upload a CV on My Agent Setup."
@@ -524,6 +579,25 @@ stats = store.get_statistics()
 state = load_state()
 control = load_control()
 agent_live = live_status()
+
+# No profile yet = fresh agent: show nothing and search nothing until CV/profile is set
+try:
+    from agent.profile.match import profile_is_ready as _ready_fn
+
+    _profile_ready_now = _ready_fn(get_profile(get_session_slug(), refresh=True))
+except Exception:  # noqa: BLE001
+    _profile_ready_now = True
+if not _profile_ready_now and page not in ("My Agent Setup", "Settings", "Logs"):
+    st.info(
+        "Your agent is empty. Go to **My Agent Setup**, upload your CV and fill in "
+        "**Looking for** / job titles. Jobs, client leads and contacts will then be "
+        "found for your profile only."
+    )
+    def _goto_setup() -> None:
+        st.session_state["dashboard_page"] = "My Agent Setup"
+
+    st.button("Go to My Agent Setup", type="primary", key="goto_setup_empty", on_click=_goto_setup)
+    st.stop()
 
 if page == "My Agent Setup":
     setup_ui.render_my_agent_setup()
@@ -826,11 +900,11 @@ elif page == "Apply Assist":
                 st.rerun()
 
 elif page == "Clients":
-    st.subheader("Clients — buyers needing your stack")
+    st.subheader("Clients — people who need your skills")
     st.caption(
-        "Worldwide client/project demand matched to your Looking-for / titles (software profiles only). "
-        "Email & phone only when published on a public source — never invented. "
-        "Run: `python agent\\cli.py hunt-clients`"
+        "Public posts from Reddit, Hacker News, Freelancer.com, X/LinkedIn/Facebook posts (via free "
+        "web search), RemoteOK and Remotive, matched to YOUR titles, skills and Looking-for "
+        "(any profession). Email & phone only when published — never invented."
     )
     rows = [
         r
@@ -897,17 +971,21 @@ elif page == "Clients":
         f"{len(client_view)} clients · email {with_email} · phone {with_phone} · "
         f"{date_label} · {store.path}"
     )
-    if st.button("Hunt clients now", key="clients_hunt_btn"):
-        from agent.discovery.clients.hunt import run_client_discovery
+    if st.button("Find client leads now", key="clients_hunt_btn", type="primary"):
+        from agent.dashboard.discover import run_inline_discovery
 
-        with st.spinner("Hunting clients (leads radar + store)…"):
-            result = run_client_discovery(store, discover=True)
-        st.success(
-            f"Fetched {result.get('fetched')} · kept {result.get('kept')} · "
-            f"added {result.get('added')} · email {result.get('with_email')} · "
-            f"phone {result.get('with_phone')}"
-        )
-        st.json(result.get("gate") or {})
+        with st.spinner("Searching public client posts for your profile (1–3 min)…"):
+            result = run_inline_discovery(engine="clients", slug=get_session_slug())
+        part = (result.get("parts") or {}).get("clients") or {}
+        if result.get("busy"):
+            st.warning(result.get("error") or "A search is already running for you.")
+        elif part.get("error"):
+            st.error(part.get("error"))
+        else:
+            st.success(
+                f"Added {part.get('added', 0)} new client leads · kept {part.get('kept', 0)} · "
+                f"with email {part.get('with_email', 0)}"
+            )
 
 elif page in (
     "All Opportunities",
@@ -953,7 +1031,11 @@ elif page in (
     )
 
 elif page == "Contacts":
-    rows = [r for r in _visible_rows(store.load_all_opportunities()) if r.contact_email]
+    rows = [
+        r
+        for r in _visible_rows(store.load_all_opportunities())
+        if r.contact_email or getattr(r, "contact_phone", "") or getattr(r, "contact_whatsapp", "")
+    ]
     rows, date_label = render_date_filter(rows, key_prefix="contacts")
     st.dataframe(
         [
@@ -962,7 +1044,10 @@ elif page == "Contacts":
                 "Name": r.contact_name,
                 "Position": r.contact_position,
                 "Email": r.contact_email,
+                "Phone": getattr(r, "contact_phone", "") or "",
+                "WhatsApp": getattr(r, "contact_whatsapp", "") or "",
                 "Status": r.email_status,
+                "Type": r.opportunity_type,
                 "LinkedIn": r.linkedin_url,
                 "Source": r.source_url,
                 "Found at": format_found_at(r.discovered_date),
@@ -972,6 +1057,16 @@ elif page == "Contacts":
         use_container_width=True,
     )
     st.caption(f"{len(rows)} contacts · {date_label}")
+    if st.button("Find emails & phones now", key="contacts_enrich_btn", type="primary"):
+        from agent.dashboard.discover import run_inline_discovery
+
+        with st.spinner("Reading public contact pages of your leads (1–2 min)…"):
+            result = run_inline_discovery(engine="contacts", slug=get_session_slug())
+        part = (result.get("parts") or {}).get("contacts") or {}
+        if result.get("busy"):
+            st.warning(result.get("error") or "A search is already running for you.")
+        else:
+            st.success(f"Checked {part.get('checked', 0)} leads · found contacts for {part.get('found', 0)}")
 
 elif page == "Source Performance":
     st.subheader("Source performance")
