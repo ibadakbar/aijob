@@ -299,17 +299,24 @@ def _run_freehire_packs(
     strategies_run: list[str],
     strategy_results: dict[str, Any],
     all_jobs: list[dict[str, Any]],
+    pack_pages: dict[str, int] | None = None,
 ) -> None:
+    pack_pages = pack_pages if pack_pages is not None else {}
     for pack in packs:
         strategies_run.append(f"freehire:{pack.id}")
+        # Walk deeper into each pack's results every run instead of re-reading page 1
+        page = int(pack_pages.get(pack.id) or 1)
         try:
-            fr = run_freehire_pack(pack, timeout=timeout, with_description=True)
+            fr = run_freehire_pack(pack, timeout=timeout, with_description=True, page=page)
+            if fr.get("ok"):
+                pack_pages[pack.id] = 1 if (not fr.get("hits") or page >= 6) else page + 1
             strategy_results[pack.id] = {
                 "ok": fr.get("ok"),
                 "hits": fr.get("hits", 0),
                 "total": fr.get("total_available", 0),
                 "error": fr.get("error"),
                 "approach": pack.approach,
+                "page": page,
             }
             if fr.get("ok"):
                 all_jobs.extend(fr.get("jobs") or [])
@@ -431,6 +438,7 @@ def run_job_discovery(
         strategies_run=strategies_run,
         strategy_results=strategy_results,
         all_jobs=all_jobs,
+        pack_pages=state.setdefault("pack_pages", {}),
     )
 
     # --- Strategy 1b: LinkedIn depth (Path A remote + Path B hubs) ---
@@ -493,7 +501,7 @@ def run_job_discovery(
                 ai_res = run_ai_listing_assist(
                     get_active_profile(refresh=True),
                     limit=max(limit, 20),
-                    max_queries=5,
+                    max_queries=8,
                 )
                 ai_jobs = list(ai_res.get("hits") or [])
                 for j in ai_jobs:
@@ -664,6 +672,7 @@ def run_job_discovery(
                 strategies_run=strategies_run,
                 strategy_results=strategy_results,
                 all_jobs=all_jobs,
+                pack_pages=state.setdefault("pack_pages", {}),
             )
         # Wider API sweep (software only)
         if is_software:

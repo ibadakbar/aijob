@@ -236,6 +236,7 @@ def run_one_linkedin_query(
     q: LinkedInQuery,
     *,
     timeout: int = 60,
+    page: int = 1,
 ) -> dict[str, Any]:
     if not CLI.is_file():
         return {"ok": False, "jobs": [], "hits": 0, "error": "linkedin CLI missing", "id": q.id}
@@ -261,6 +262,8 @@ def run_one_linkedin_query(
         cmd.extend(["--jobage", str(q.jobage)])
     if q.remote:
         cmd.extend(["--remote", q.remote])
+    if page and int(page) > 1:
+        cmd.extend(["--page", str(int(page))])
 
     try:
         proc = subprocess.run(
@@ -357,7 +360,8 @@ def run_linkedin_depth(
     for i, q in enumerate(queries):
         if i > 0 and pause_seconds > 0:
             time.sleep(pause_seconds)
-        res = run_one_linkedin_query(q, timeout=timeout)
+        # same query returns different results on later cycles (pages 1-3)
+        res = run_one_linkedin_query(q, timeout=timeout, page=1 + (cycle // 3) % 3)
         per[q.id] = {
             "ok": res.get("ok"),
             "hits": res.get("hits", 0),

@@ -6,6 +6,7 @@ from typing import Optional
 
 from agent.models.opportunity import OpportunityRecord
 from job_scraper.engine.model import NormalizedJob, SponsorshipResult
+from job_scraper.engine.normalize import TARGET_COUNTRIES
 from job_scraper.engine.path_filter import path_ab_verdict
 
 
@@ -97,4 +98,18 @@ def path_gate(rec: OpportunityRecord) -> tuple[bool, str, Optional[str]]:
         if path == "A":
             rec.international_eligibility = rec.international_eligibility or "remote-international"
         return True, reason, path
+    # Relaxed keep ("C" = maybe): no geo-lock found, just no explicit visa /
+    # worldwide wording. Real fake-remote / US-only rows are still dropped.
+    if "fake-remote" not in reason and "outside targets" not in reason:
+        wp = _workplace(rec)
+        country = (rec.country or "").strip().upper()
+        if reason.startswith("remote without sponsorship"):
+            rec.path = "C"
+            return True, f"relaxed_keep:{reason}", "C"
+        if wp in ("onsite", "hybrid") and country in TARGET_COUNTRIES:
+            rec.path = "C"
+            return True, f"relaxed_keep:{reason}", "C"
+        if wp == "unknown" and "remote" in f"{rec.role_or_title} {rec.location}".casefold():
+            rec.path = "C"
+            return True, f"relaxed_keep:{reason}", "C"
     return False, reason, None

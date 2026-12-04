@@ -472,7 +472,12 @@ class AgentRunner:
                 ("jobs", self.intervals["jobs"], "jobs", _jobs_worker),
                 ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store)),
                 ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store)),
-                ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(self.store, discover=False)),
+                ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(
+                    self.store,
+                    discover=bool((self._engines.get("clients") or {}).get("discover", True)),
+                    limit=int((self._engines.get("clients") or {}).get("limit", 50)),
+                    prompt=str((self._engines.get("clients") or {}).get("prompt") or ""),
+                )),
                 ("founders", self.intervals["founders"], "founders", lambda: run_founder_discovery(self.store)),
                 ("recruiters", self.intervals["recruiters"], "recruiters", lambda: run_recruiter_discovery(self.store)),
                 ("agencies", self.intervals["agencies"], "agencies", lambda: run_agency_discovery(self.store)),

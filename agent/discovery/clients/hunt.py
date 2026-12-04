@@ -53,19 +53,26 @@ _STACK = (
 )
 
 _DEMAND = (
-    "need",
-    "looking for",
-    "hiring",
-    "seeking",
-    "wanted",
-    "require",
+    # explicit "someone needs a developer" phrases only; bare words like "developer",
+    # "project" or "build" appear on every job ad and are not client demand
+    "looking for a",
+    "looking for an",
+    "looking for someone",
+    "need a developer",
+    "need an engineer",
+    "need someone",
+    "need help",
+    "seeking freelancer",
+    "seeking a freelancer",
+    "seeking a developer",
+    "hiring a freelancer",
+    "hiring a contractor",
+    "hire a developer",
+    "freelance developer",
+    "contract developer",
+    "build my mvp",
+    "build our mvp",
     "budget",
-    "project",
-    "freelance",
-    "contract",
-    "developer",
-    "engineer",
-    "build",
     "mvp",
 )
 
@@ -202,7 +209,7 @@ def harvest_clients_from_store(*, limit: int = 80) -> list[OpportunityRecord]:
     return out
 
 
-def run_leads_cli_client_discover(prompt: str = DEFAULT_PROMPT) -> dict[str, Any]:
+def run_leads_cli_client_discover(prompt: str = DEFAULT_PROMPT, timeout: int = 600) -> dict[str, Any]:
     """Trigger leads engine client/radar discovery (web adapters inside leads_cli)."""
     try:
         proc = subprocess.run(
@@ -221,7 +228,7 @@ def run_leads_cli_client_discover(prompt: str = DEFAULT_PROMPT) -> dict[str, Any
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            timeout=600,
+            timeout=timeout,
         )
         return {
             "ok": proc.returncode == 0,
@@ -247,7 +254,8 @@ def run_client_discovery(
     disc: dict[str, Any] = {}
     if discover:
         note("clients → running leads_cli discover…")
-        disc = run_leads_cli_client_discover(prompt)
+        # capped so a slow web search cannot stall the single-threaded agent loop
+        disc = run_leads_cli_client_discover(prompt, timeout=300)
 
     # Public boards: HN + RemoteOK + Remotive (Upwork/Fiverr stay stubs — no login scrape)
     public_records: list[OpportunityRecord] = []
@@ -255,7 +263,7 @@ def run_client_discovery(
         from agent.discovery.clients.public_boards import fetch_public_client_leads
 
         note("clients → scraping HN + RemoteOK + Remotive…")
-        public_records = fetch_public_client_leads(limit=min(40, limit * 2))
+        public_records = fetch_public_client_leads(limit=min(200, limit * 2))
     except Exception as exc:  # noqa: BLE001
         disc = {**(disc or {}), "public_boards_error": str(exc)}
         note(f"public_boards error: {exc}")
@@ -285,7 +293,7 @@ def run_client_discovery(
     try:
         from agent.enrichment.contact_chain import enrich_record_contact_chain
 
-        for rec in records[: min(20, len(records))]:
+        for rec in records[: min(60, len(records))]:
             if rec.contact_email and (rec.contact_phone or getattr(rec, "contact_whatsapp", "")):
                 continue
             try:
@@ -309,7 +317,9 @@ def run_client_discovery(
         records,
         existing_rows=existing,
         kill_days=21,
-        enforce_path=True,
+        # freelance/contract clients do not need visa sponsorship: the job Path A/B rule
+        # was dropping ~15% of real client leads
+        enforce_path=False,
     )
     # Keep client type only
     kept = [r for r in gated.kept if r.opportunity_type == "client"][:limit]
@@ -336,7 +346,7 @@ def run_client_discovery(
         "ok": True,
         "discover": disc,
         "fetched": len(records),
-        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "remoteok", "remotive")]),
+        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "hackernews_freelancer", "reddit_forhire", "freelancer_com", "craigslist_gigs", "remoteok", "remotive") or str(r.source_name).startswith("web_posts")]),
         "kept": len(kept),
         "dropped": len(gated.dropped),
         "gate": gated.stats,

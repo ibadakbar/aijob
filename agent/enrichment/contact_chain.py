@@ -10,10 +10,14 @@ Does not log into LinkedIn, guess name@company.com, or scrape private pages.
 
 from __future__ import annotations
 
+import json
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import re
 import time
-from datetime import date
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from html import unescape
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -84,6 +88,10 @@ _SKIP_HOST_PARTS = (
     "peopleperhour.com",
     "contra.com",
     "craigslist.",
+    "reddit.com",
+    "indiehackers.com",
+    "producthunt.com",
+    "guru.com",
 )
 
 _EMAIL_RE = re.compile(
@@ -124,6 +132,74 @@ _FAKE_DOMAINS = {
 }
 
 
+_TRIED_PATH = Path(__file__).resolve().parents[2] / "logs" / "enrichment_tried.json"
+_RETRY_DAYS = 14
+
+
+def _load_tried() -> dict[str, str]:
+    try:
+        return json.loads(_TRIED_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_tried(tried: dict[str, str]) -> None:
+    try:
+        _TRIED_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _TRIED_PATH.write_text(json.dumps(tried, indent=0), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _recently_tried(tried: dict[str, str], rid: str) -> bool:
+    ts = tried.get(rid)
+    if not ts:
+        return False
+    try:
+        return datetime.fromisoformat(ts) > datetime.now() - timedelta(days=_RETRY_DAYS)
+    except ValueError:
+        return False
+
+
+def _decode_cfemail(hexstr: str) -> str:
+    """Decode Cloudflare email protection (data-cfemail / /cdn-cgi/l/email-protection#...)."""
+    try:
+        raw = bytes.fromhex(hexstr)
+        key = raw[0]
+        return bytes(b ^ key for b in raw[1:]).decode("utf-8", errors="ignore")
+    except (ValueError, IndexError):
+        return ""
+
+
+def _deobfuscate(raw: str) -> str:
+    """Return extra plain text with hidden published emails decoded.
+
+    Only decodes what the page literally publishes (Cloudflare-protected addresses and
+    'name [at] domain [dot] com' style text). Never guesses.
+    """
+    extras: list[str] = []
+    for m in re.finditer(r'(?i)data-cfemail=["\']([0-9a-f]{6,})["\']', raw or ""):
+        e = _decode_cfemail(m.group(1))
+        if e:
+            extras.append(e)
+    for m in re.finditer(r"(?i)/cdn-cgi/l/email-protection#([0-9a-f]{6,})", raw or ""):
+        e = _decode_cfemail(m.group(1))
+        if e:
+            extras.append(e)
+    text = re.sub(r"(?is)<[^>]+>", " ", raw or "")
+    text = unescape(text)
+    for m in re.finditer(
+        r"([A-Za-z0-9._%+\-]+)\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\})\s*"
+        r"([A-Za-z0-9\-]+(?:(?:\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*|\.)[A-Za-z0-9\-]+)+)",
+        text,
+        re.I,
+    ):
+        dom = re.sub(r"\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*", ".", m.group(2), flags=re.I)
+        dom = re.sub(r"\s+", "", dom)
+        extras.append(f"{m.group(1)}@{dom}")
+    return " ".join(extras)
+
+
 def _strip_html(html: str) -> str:
     raw = html or ""
     # Pull mailto/tel/wa links out of attributes BEFORE tag strip (otherwise lost)
@@ -142,6 +218,9 @@ def _strip_html(html: str) -> str:
     text = re.sub(r"(?is)<!--.*?-->", " ", text)
     text = re.sub(r"(?is)<[^>]+>", " ", text)
     text = unescape(text)
+    hidden = _deobfuscate(raw)
+    if hidden:
+        extras.append(hidden)
     if extras:
         text = text + " " + " ".join(extras)
     return re.sub(r"\s+", " ", text).strip()
@@ -276,38 +355,53 @@ def _candidate_urls(rec: OpportunityRecord) -> list[str]:
     return out
 
 
-def _contact_page_urls(home: str, html: str, *, limit: int = 5) -> list[str]:
-    found: list[str] = []
-    # Standard path guesses
-    for path in _CONTACT_PATHS:
-        found.append(urljoin(home, path))
-    # Links on homepage that look like contact/about/team
-    for m in re.finditer(r'(?i)href=["\']([^"\']+)["\']', html or ""):
+_LINK_PRIORITY = (
+    ("contact", 0),
+    ("get-in-touch", 0),
+    ("getintouch", 0),
+    ("kontakt", 0),
+    ("impressum", 1),
+    ("team", 2),
+    ("people", 2),
+    ("about", 3),
+    ("company", 3),
+    ("career", 4),
+    ("hire", 4),
+    ("support", 5),
+    ("job", 5),
+)
+# Fallback guesses, best first (only used after the site's own links)
+_GUESS_PATHS = ("/contact", "/impressum", "/about", "/team", "/contact-us", "/about-us", "/company")
+
+
+def _contact_page_urls(home: str, html: str, *, limit: int = 6) -> list[str]:
+    """Pages most likely to publish a contact. The site's own links come first."""
+    ranked: list[tuple[int, int, str]] = []
+    order = 0
+    for m in re.finditer(r'(?is)<a\b[^>]*?href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html or ""):
         href = m.group(1).strip()
-        if href.startswith("#") or href.startswith("mailto:") or href.startswith("tel:"):
+        label = re.sub(r"(?is)<[^>]+>", " ", m.group(2)).casefold()
+        if href.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
-        full = urljoin(home, href)
+        full = urljoin(home, href).split("#")[0]
         if not _same_host(home, full):
             continue
         path = (urlparse(full).path or "").casefold()
-        # Skip auth walls
-        if any(x in path for x in ("/login", "/signin", "/signup", "/auth")):
+        if any(x in path for x in ("/login", "/signin", "/signup", "/auth", "/blog", "/news")):
             continue
-        if any(
-            k in path
-            for k in (
-                "contact",
-                "about",
-                "team",
-                "people",
-                "career",
-                "job",
-                "hire",
-                "impressum",
-                "support",
-            )
-        ):
-            found.append(full)
+        hay = path + " " + label
+        best = None
+        for key, prio in _LINK_PRIORITY:
+            if key in hay:
+                best = prio if best is None else min(best, prio)
+        if best is None:
+            continue
+        order += 1
+        ranked.append((best, order, full))
+    ranked.sort()
+    found = [u for _p, _o, u in ranked]
+    for path in _GUESS_PATHS:
+        found.append(urljoin(home, path))
     out: list[str] = []
     seen: set[str] = set()
     for u in found:
@@ -324,7 +418,7 @@ def _contact_page_urls(home: str, html: str, *, limit: int = 5) -> list[str]:
 def enrich_record_contact_chain(
     rec: OpportunityRecord,
     *,
-    max_pages: int = 5,
+    max_pages: int = 6,
     timeout: int = _TIMEOUT,
 ) -> dict[str, Any]:
     """Mutate ``rec`` with published contacts found via public page chain."""
@@ -431,28 +525,29 @@ def enrich_record_contact_chain(
         wa = normalize_whatsapp(phone)
 
     email = ""
-    if emails:
-        email = _prefer_email_near_name(blob, rec.contact_name or "", emails)
-
-    # Prefer hiring mailboxes when present
-    for e in emails:
-        local = e.split("@", 1)[0].lower()
-        if local.split("+")[0] in {
-            "careers",
-            "jobs",
-            "hiring",
-            "hello",
-            "join",
-            "talent",
-            "people",
-            "founders",
-            "hr",
-            "recruiting",
-        }:
-            email = e
-            break
-    if not email and emails:
-        email = emails[0]
+    named = False
+    if emails and (rec.contact_name or "").strip():
+        picked = _prefer_email_near_name(blob, rec.contact_name or "", emails)
+        first = (rec.contact_name or "").split()[0].casefold() if rec.contact_name else ""
+        if picked and first and first in picked.split("@", 1)[0].casefold():
+            email = picked
+            named = True
+    if not named:
+        # Prefer a real person (firstname@ / first.last@) over a shared inbox, then hiring boxes
+        generic = {"info", "contact", "hello", "support", "sales", "office", "admin", "team", "mail", "help"}
+        hiring = {"careers", "jobs", "hiring", "join", "talent", "people", "founders", "hr", "recruiting"}
+        person = [e for e in emails if e.split("@", 1)[0].lower().split("+")[0] not in generic | hiring]
+        hire = [e for e in emails if e.split("@", 1)[0].lower().split("+")[0] in hiring]
+        gen = [e for e in emails if e.split("@", 1)[0].lower().split("+")[0] in generic]
+        # keep addresses on the company's own domain ahead of third-party ones
+        site = (urlparse(home).hostname or "").lower().removeprefix("www.") if home else ""
+        def _own(lst):
+            own = [e for e in lst if site and e.split("@", 1)[1].endswith(site)]
+            return own or lst
+        for bucket in (_own(person), _own(hire), _own(gen)):
+            if bucket:
+                email = bucket[0]
+                break
 
     changed = False
     if email and not rec.contact_email:
@@ -507,12 +602,14 @@ def run_contact_chain_enrichment(
     *,
     limit: int = 25,
     only_missing: bool = True,
+    workers: int = 6,
     types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter"),
 ) -> dict[str, Any]:
     """Enrich Excel rows missing email/phone via public page chain."""
     store = store or ExcelStore()
     store.ensure_workbook()
     rows = store.load_all_opportunities()
+    tried = _load_tried()
     ranked: list[tuple[int, OpportunityRecord]] = []
     for r in rows:
         otype = (r.opportunity_type or "").lower()
@@ -523,7 +620,9 @@ def run_contact_chain_enrichment(
         has_email = bool(r.contact_email)
         has_phone = bool(getattr(r, "contact_phone", ""))
         has_wa = bool(getattr(r, "contact_whatsapp", ""))
-        if only_missing and has_email and (has_phone or has_wa):
+        if only_missing and has_email:
+            continue
+        if _recently_tried(tried, r.id):
             continue
         seeds = _candidate_urls(r)
         if not seeds:
@@ -542,19 +641,28 @@ def run_contact_chain_enrichment(
     enriched = 0
     changed_rows: list[OpportunityRecord] = []
     details: list[dict[str, Any]] = []
-    for rec in candidates:
+    # Different companies are different hosts, so crawl several at once (about 6x faster).
+    # Each record is only touched by its own worker; results are merged here, single-threaded.
+    def _work(rec: OpportunityRecord) -> tuple[OpportunityRecord, dict[str, Any] | None, str]:
         try:
-            result = enrich_record_contact_chain(rec)
+            return rec, enrich_record_contact_chain(rec), ""
         except Exception as exc:  # noqa: BLE001
-            log.warning("contact_chain failed for %s: %s", rec.id, exc)
-            details.append({"id": rec.id, "ok": False, "error": str(exc)})
+            return rec, None, str(exc)
+
+    with ThreadPoolExecutor(max_workers=max(1, int(workers))) as pool:
+        outcomes = list(pool.map(_work, candidates))
+    for rec, result, err in outcomes:
+        if result is None:
+            log.warning("contact_chain failed for %s: %s", rec.id, err)
+            details.append({"id": rec.id, "ok": False, "error": err})
             continue
         details.append({"id": rec.id, "company": rec.company, **result})
+        tried[rec.id] = datetime.now().isoformat(timespec="seconds")
         if result.get("changed"):
             enriched += 1
             changed_rows.append(rec)
-        time.sleep(0.2)
 
+    _save_tried(tried)
     upsert: dict[str, Any] = {}
     if changed_rows:
         upsert = store.upsert_opportunities(

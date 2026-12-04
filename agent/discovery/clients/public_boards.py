@@ -90,6 +90,21 @@ def _lead_to_client_record(lead: Any) -> OpportunityRecord | None:
     return score_client(rec)
 
 
+def _source_toggles() -> dict[str, bool]:
+    """engines.clients.sources.* from agent/config/default.yaml (all free; craigslist is opt-in)."""
+    try:
+        from pathlib import Path
+
+        import yaml
+
+        cfg = Path(__file__).resolve().parents[3] / "agent" / "config" / "default.yaml"
+        data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+        src = ((data.get("engines") or {}).get("clients") or {}).get("sources") or {}
+        return {str(k): bool(v) for k, v in src.items()}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
     """Pull HN + RemoteOK (+ Remotive contract/freelance) into OpportunityRecords.
 
@@ -98,6 +113,8 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
     """
     from leads.engine.model import SearchCriteria
     from leads.engine.sources.hackernews_demand import HackerNewsDemandSource
+    from leads.engine.sources.hackernews_freelancer import HackerNewsFreelancerSource
+    from leads.engine.sources.reddit_forhire import RedditForHireSource
     from leads.engine.sources.remoteok_leads import RemoteOKLeadsSource
     from leads.engine.sources.remotive import RemotiveSource
 
@@ -105,13 +122,33 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
         lead_types=["client", "freelance", "contract"],
         technologies=["React", "Next.js", "TypeScript", "Node.js"],
         limit=max(limit, 12),
-        freshness_days=21,
+        freshness_days=45,
         query_text="",
         discovery_modes=["radar"],
     )
     out: list[OpportunityRecord] = []
     seen: set[str] = set()
-    adapters = [
+    toggles = _source_toggles()
+    adapters: list[tuple[str, Any]] = [
+        # Real "I need a freelancer" posts first so they are never starved by job boards
+        ("hackernews_freelancer", HackerNewsFreelancerSource()),
+    ]
+    if toggles.get("reddit", True):
+        adapters.append(("reddit_forhire", RedditForHireSource()))
+    if toggles.get("freelancer_com", True):
+        from leads.engine.sources.freelancer_com import FreelancerComSource
+
+        adapters.append(("freelancer_com", FreelancerComSource()))
+    if toggles.get("web_posts", True):
+        # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru
+        from leads.engine.sources.web_posts import WebPostsSource
+
+        adapters.append(("web_posts", WebPostsSource()))
+    if toggles.get("craigslist", False):  # opt-in: Craigslist restricts automated access
+        from leads.engine.sources.craigslist_gigs import CraigslistGigsSource
+
+        adapters.append(("craigslist_gigs", CraigslistGigsSource()))
+    adapters += [
         ("hackernews", HackerNewsDemandSource()),
         ("remoteok", RemoteOKLeadsSource()),
         ("remotive", RemotiveSource()),

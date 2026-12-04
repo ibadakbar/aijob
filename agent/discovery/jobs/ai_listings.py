@@ -101,13 +101,13 @@ def _chat_gemini(messages: list[dict[str, str]], *, max_tokens: int = 900) -> st
     key = _gemini_key()
     if not key:
         raise RuntimeError("No GEMINI_API_KEY / GOOGLE_API_KEY")
-    preferred = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    # Try at most 3 models — cascading many caused 60s×N timeouts.
+    # Lite model first: gemini-flash-latest kept returning 503 / 90 s timeouts.
+    preferred = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
     models = [
         preferred,
         "gemini-3.1-flash-lite",
         "gemini-flash-lite-latest",
-        "gemma-4-31b-it",
+        "gemini-flash-latest",
     ]
     seen: set[str] = set()
     model_list = []
@@ -138,7 +138,7 @@ def _chat_gemini(messages: list[dict[str, str]], *, max_tokens: int = 900) -> st
         },
     }
     # Separate connect/read so one slow model does not burn the whole assist.
-    timeout = httpx.Timeout(connect=15.0, read=90.0, write=30.0, pool=15.0)
+    timeout = httpx.Timeout(connect=15.0, read=25.0, write=30.0, pool=15.0)
     last_err = ""
     with httpx.Client(timeout=timeout) as client:
         for model in model_list:
@@ -257,12 +257,11 @@ def suggest_search_queries(profile: Any, *, n: int = 6) -> list[str]:
     if not blob.strip():
         return []
     prompt = (
-        "Given this job-seeker profile, output ONLY a JSON array of "
-        f"{n} short Google search / dork queries to find real open roles. "
-        "Include site:linkedin.com/jobs, site:indeed.com, and ATS boards "
-        "(greenhouse, ashby, lever) where useful. Prefer remote / visa / "
-        "relocation language when relevant. No commentary.\n\n"
-        f"{blob}"
+        "Output ONLY a JSON array of "
+        f"{n} SHORT job search queries (max 6 words each, no site: operators, "
+        "no quotes) for this person. Example: \"react developer visa sponsorship\". "
+        "No commentary.\n\n"
+        f"{blob[:600]}"
     )
     try:
         _act(f"AI ▶ {ai_provider_label()} inventing search / Google-dork queries…")
@@ -281,7 +280,7 @@ def suggest_search_queries(profile: Any, *, n: int = 6) -> list[str]:
             s = str(item).strip()
             if s and s not in out:
                 out.append(s[:240])
-        out = out[:n]
+        out = [q for q in out if len(q.split()) <= 8][:n]
         if out:
             _act(f"AI ✔ {ai_provider_label()} → {len(out)} queries")
             for i, q in enumerate(out, 1):
@@ -402,6 +401,44 @@ def structure_hits_with_ai(
     return jobs
 
 
+_FIXED_QUERIES = [
+    "site:boards.greenhouse.io react developer visa sponsorship",
+    "site:jobs.lever.co react developer relocation",
+    "site:jobs.ashbyhq.com next.js engineer remote",
+    "site:linkedin.com/jobs react typescript visa sponsorship",
+    "site:linkedin.com/jobs/view next.js remote worldwide",
+    "site:apply.workable.com react developer visa sponsorship",
+    "site:wellfound.com/jobs react remote visa",
+    "site:remoteok.com react typescript",
+    "site:weworkremotely.com full stack react",
+    "site:remotive.com react next.js",
+    "site:jobs.smartrecruiters.com react developer relocation",
+    "site:careers.*.com frontend react relocation visa sponsorship",
+    "\"visa sponsorship\" \"react\" \"full stack\" engineer hiring",
+    "\"relocation assistance\" \"next.js\" developer job",
+    "\"work from anywhere\" react typescript developer job",
+    "\"remote\" \"worldwide\" \"typescript\" engineer hiring now",
+    "\"we hire globally\" frontend engineer react",
+    "\"employer of record\" remote react developer",
+    "site:news.ycombinator.com \"who is hiring\" react visa",
+    "site:dice.com react developer visa sponsorship",
+    "site:builtin.com react engineer visa sponsorship",
+    "site:germantechjobs.com react relocation",
+    "site:relocate.me react developer",
+    "site:landing.jobs react developer relocation",
+    "site:eu-startups.com OR site:berlinstartupjobs.com react developer visa",
+]
+
+
+def _fixed_queries(n: int) -> list[str]:
+    """Rotate through the fixed free query list so each run uses fresh ones."""
+    import time
+
+    n = max(1, int(n))
+    start = (int(time.time() // 1800) * n) % len(_FIXED_QUERIES)
+    return [_FIXED_QUERIES[(start + i) % len(_FIXED_QUERIES)] for i in range(n)]
+
+
 def run_ai_listing_assist(
     profile: Any = None,
     *,
@@ -442,7 +479,15 @@ def run_ai_listing_assist(
         except Exception:  # noqa: BLE001
             profile = None
 
-    queries = suggest_search_queries(profile, n=max_queries)
+    # Fixed free queries first (rotating); Gemini only adds a couple extra.
+    queries = _fixed_queries(max_queries)
+    try:
+        extra = suggest_search_queries(profile, n=2)
+    except Exception:  # noqa: BLE001
+        extra = []
+    for q in extra:
+        if q not in queries:
+            queries.append(q)
     if not queries:
         # Fallback heuristic dorks without AI
         looking = str(getattr(profile, "looking_for", "") or "").strip()

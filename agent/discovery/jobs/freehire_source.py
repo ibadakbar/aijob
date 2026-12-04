@@ -61,6 +61,7 @@ def run_freehire_pack(
     *,
     timeout: int = 90,
     with_description: bool = True,
+    page: int = 1,
 ) -> dict[str, Any]:
     """Run one freehire search pack. Returns {ok, jobs, hits, error, query}."""
     if not CLI.is_file():
@@ -84,7 +85,7 @@ def run_freehire_pack(
     ]
     extra = dict(pack.freehire_extra or {})
     if "limit" in extra:
-        cmd.extend(["--limit", str(extra.pop("limit"))])
+        cmd.extend(["--limit", str(max(30, int(extra.pop("limit"))))])  # wider page = more new ads
     if "jobage" in extra:
         cmd.extend(["--jobage", str(extra.pop("jobage"))])
     if "remote" in extra:
@@ -99,6 +100,8 @@ def run_freehire_pack(
         cmd.extend(["--category", str(extra.pop("category"))])
     if "skill" in extra:
         cmd.extend(["--skill", str(extra.pop("skill"))])
+    if page and int(page) > 1:
+        cmd.extend(["--page", str(int(page))])
     if not with_description:
         cmd.append("--no-description")
 

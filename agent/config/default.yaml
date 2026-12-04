@@ -9,12 +9,12 @@ agent:
 intervals_minutes:
   jobs_feeds: 12          # intelligent freehire packs rotate often
   ats_jobs: 45            # heavy ATS crawl less often (was timing out at 15m)
-  clients_projects: 45
+  clients_projects: 20    # more frequent client sweeps = more leads
   founders: 60
   recruiters: 60
   agencies: 60
   companies: 60
-  enrichment: 60
+  enrichment: 30
   verification: 360
   excel_stats_refresh: 30
 
@@ -38,7 +38,7 @@ engines:
     since: "3d"               # slightly wider freshness for yield
     limit: 30
     intelligent: true         # multi-strategy + rotating keyword packs
-    packs_per_cycle: 3        # freehire packs rotated each jobs cycle
+    packs_per_cycle: 6        # freehire packs rotated each jobs cycle (more packs = more ads)
     freehire_timeout: 90
     linkedin_depth: true      # Path A remote + Path B sponsor hubs via linkedin-search CLI
     linkedin_max_queries: 6   # rotating slice per cycle (widens when dry)
@@ -62,8 +62,13 @@ engines:
   clients:
     enabled: true
     discover: true
-    limit: 50
+    limit: 150
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
+    sources:              # extra FREE client sources (public pages / public APIs only)
+      reddit: true          # r/forhire r/hiring r/jobbit r/slavelabour + r/startups r/SaaS r/Entrepreneur r/smallbusiness
+      freelancer_com: true  # Freelancer.com public projects (read-only API, no key)
+      web_posts: true       # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
+      craigslist: false     # opt-in: Craigslist restricts automated access
     prompt: >-
       Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK (and remote-international
       into those) that need a React OR Next.js OR TypeScript OR full-stack SaaS developer
@@ -80,7 +85,7 @@ engines:
     discover: true            # radar for agency overflow / white-label partners
   enrichment:
     enabled: true
-    limit: 20             # rows per enrichment cycle
+    limit: 60             # rows per enrichment cycle (fetched in parallel)
     contact_chain: true   # public pages only: site → /contact /about /team
 
 rate_limits:

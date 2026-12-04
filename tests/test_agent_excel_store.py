@@ -209,3 +209,50 @@ def test_source_performance(store: ExcelStore):
     store.record_source_run("unit_source", success=True, new_records=2)
     store.record_source_run("unit_source", success=False, error="boom")
     # no exception = pass
+
+
+def test_upsert_keeps_found_contact_when_new_pass_is_blank(store: ExcelStore):
+    """A later hunter pass without a contact must not erase an earlier-found email."""
+    store.ensure_workbook()
+    rec = OpportunityRecord(
+        id="keep-1",
+        opportunity_type="client",
+        company="Acme",
+        role_or_title="React build",
+        source_url="https://acme.io/p",
+        contact_email="founders@acme.io",
+        email_status="PUBLIC_UNVERIFIED",
+        contact_phone="+1 555 123 4567",
+        linkedin_url="https://linkedin.com/in/someone",
+    )
+    store.upsert_opportunities([rec])
+    blank = OpportunityRecord(
+        id="keep-1",
+        opportunity_type="client",
+        company="Acme",
+        role_or_title="React build",
+        source_url="https://acme.io/p",
+        email_status="NOT_FOUND",
+    )
+    store.upsert_opportunities([blank])
+    row = next(r for r in store.load_all_opportunities() if r.id == "keep-1")
+    assert row.contact_email == "founders@acme.io"
+    assert row.contact_phone == "+1 555 123 4567"
+    assert row.linkedin_url == "https://linkedin.com/in/someone"
+    assert row.email_status == "PUBLIC_UNVERIFIED"
+
+
+def test_upsert_replaces_contact_with_new_non_blank_value(store: ExcelStore):
+    store.ensure_workbook()
+    a = OpportunityRecord(
+        id="keep-2", opportunity_type="client", company="Beta", role_or_title="X",
+        source_url="https://b.io/1", contact_email="old@b.io", email_status="PUBLIC_UNVERIFIED",
+    )
+    store.upsert_opportunities([a])
+    b = OpportunityRecord(
+        id="keep-2", opportunity_type="client", company="Beta", role_or_title="X",
+        source_url="https://b.io/1", contact_email="new@b.io", email_status="PUBLIC_UNVERIFIED",
+    )
+    store.upsert_opportunities([b])
+    row = next(r for r in store.load_all_opportunities() if r.id == "keep-2")
+    assert row.contact_email == "new@b.io"
