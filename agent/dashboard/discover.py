@@ -42,7 +42,7 @@ def background_agent_usable() -> bool:
 def hunt_mode_label() -> str:
     """Short UI label: Cloud one-shot vs BG agent live vs inline-only."""
     if is_streamlit_cloud():
-        return "Cloud one-shot mode"
+        return "Cloud mode"
     if background_agent_usable():
         return "BG agent live"
     return "Inline hunt (BG off)"
@@ -291,7 +291,29 @@ def start_continuous_hunt(
             }
     except Exception:  # noqa: BLE001
         pass
-    already = False if cloud else is_agent_alive()
+    if cloud:
+        # No separate agent process here: keep searching in a thread inside the app
+        from agent.dashboard import cloud_hunt
+
+        start = cloud_hunt.start(target)
+        return {
+            "slug": target,
+            "start": start,
+            "discovery": {
+                "ok": True,
+                "slug": target,
+                "added": 0,
+                "kept": 0,
+                "skipped": True,
+                "reason": "already_running_continuous",
+            },
+            "agent_alive": True,
+            "cloud": True,
+            "continuous": True,
+            "already_running": True,
+            "mode": hunt_mode_label(),
+        }
+    already = is_agent_alive()
     start: dict[str, Any] = {"ok": False, "skipped": True, "reason": "cloud"}
     if not cloud:
         try:
@@ -338,7 +360,11 @@ def stop_continuous_hunt(slug: str | None = None) -> dict[str, Any]:
     )
 
     if is_streamlit_cloud():
-        return {"ok": True, "stopped": True, "cloud": True, "note": "Cloud has no BG loop"}
+        from agent.dashboard import cloud_hunt
+        from agent.profile.workspace import get_active_slug, slugify
+
+        out = cloud_hunt.stop(slugify(slug or get_active_slug()))
+        return {**out, "cloud": True}
     try:
         remaining = disarm_continuous_hunt(slug)
         if remaining:
@@ -375,5 +401,6 @@ def save_profile_and_hunt(profile: Any, *, slug: str | None = None, progress: Pr
         "agent_alive": continuous.get("agent_alive", is_agent_alive()),
         "cloud": continuous.get("cloud", is_streamlit_cloud()),
         "continuous": continuous.get("continuous", False),
+        "already_running": continuous.get("already_running", False),
         "mode": hunt_mode_label(),
     }

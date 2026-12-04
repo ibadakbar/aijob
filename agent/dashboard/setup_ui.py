@@ -207,8 +207,8 @@ def render_my_agent_setup() -> None:
     mode = hunt_mode_label()
     if is_streamlit_cloud():
         st.warning(
-            f"**{mode}:** Start hunting runs inside this page (30–90s). "
-            "Background agent cannot stay alive on Community Cloud."
+            f"**{mode}:** Start keeps searching for you every 15 minutes while this site is "
+            "awake (free hosting sleeps when nobody visits). Stop ends it."
         )
     else:
         st.caption(f"Hunt mode: **{mode}** · inline one-shot always works; BG is optional on VPS/local.")

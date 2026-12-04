@@ -304,8 +304,8 @@ _cloud = is_streamlit_cloud()
 _mode_label = hunt_mode_label()
 if _cloud:
     st.info(
-        f"**{_mode_label}:** **Start** runs one search pass here "
-        "(Community Cloud cannot keep a 24/7 loop)."
+        f"**{_mode_label}:** press **Start** and the agent keeps searching for you every "
+        "15 minutes while this site is awake. Stop ends it."
     )
 elif not _agent_live.get("alive"):
     st.warning(
@@ -389,15 +389,28 @@ if st.session_state.get("hunt_notice"):
     st.success(st.session_state["hunt_notice"])
 
 
+def _my_hunt_on() -> bool:
+    """Is the agent searching for THIS user right now (cloud thread or BG process)?"""
+    try:
+        slug = get_session_slug()
+        if is_streamlit_cloud():
+            from agent.dashboard import cloud_hunt
+
+            return cloud_hunt.is_running(slug)
+        from agent.scheduler.runner import armed_slugs, is_agent_alive
+
+        return is_agent_alive() and slug in armed_slugs()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _live_hunt_panel() -> None:
     """Step-by-step live view of what the agent is doing for THIS user (auto-refresh)."""
     try:
         from agent.dashboard.live_steps import parse_round, read_tail, render_markdown
-        from agent.scheduler.runner import armed_slugs, is_agent_alive
-
         slug = get_session_slug()
-        alive = is_agent_alive()
-        if not (alive and slug in armed_slugs()):
+        alive = _my_hunt_on()
+        if not alive:
             try:
                 from agent.profile.loader import get_profile
                 from agent.profile.match import profile_is_ready
@@ -419,9 +432,21 @@ def _live_hunt_panel() -> None:
             )
             info = parse_round(read_tail(ROOT / "logs" / "agent_activity.log"), slug)
             st.markdown(render_markdown(info, agent_alive=alive))
+            if is_streamlit_cloud():
+                import time as _t
+
+                from agent.dashboard import cloud_hunt
+
+                ci = cloud_hunt.info(slug)
+                if ci.get("state") == "resting" and ci.get("next_at"):
+                    mins = max(1, int((ci["next_at"] - _t.time()) / 60))
+                    st.caption(f"Round {ci.get('rounds')} finished. Next round in about {mins} min.")
+                elif ci.get("state") == "waiting_turn":
+                    st.caption("Another user's round is running; yours starts right after it.")
             st.caption(
                 "It repeats these steps on its own until you press Stop "
-                "(jobs about every 12 min, client leads every 20 min, emails & phones every 30 min)."
+                + ("(a new round every 15 min while the site is awake)." if is_streamlit_cloud()
+                   else "(jobs about every 12 min, client leads every 20 min, emails & phones every 30 min).")
             )
     except Exception:  # noqa: BLE001
         pass
@@ -435,7 +460,7 @@ else:
 _bs1, _bs2 = st.columns(2)
 if _bs1.button("Start", type="primary", key="banner_start_agent"):
     _run_start_continuous()
-if _bs2.button("Stop", key="banner_stop_agent", disabled=not _agent_live.get("alive")):
+if _bs2.button("Stop", key="banner_stop_agent", disabled=not _my_hunt_on()):
     st.session_state.pop("hunt_notice", None)
     _stop_out = stop_continuous_hunt(get_session_slug())
     st.warning(
@@ -489,7 +514,12 @@ def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
 st.sidebar.caption(f"Your workspace: `{get_session_slug()}`")
 _side_st = live_status()
 if _cloud:
-    st.sidebar.info("Cloud · Start = one search pass")
+    from agent.dashboard import cloud_hunt as _ch
+
+    if _ch.is_running(get_session_slug()):
+        st.sidebar.success("Agent ON · searching until Stop")
+    else:
+        st.sidebar.caption("Agent off — click Start to hunt")
 elif _side_st.get("alive"):
     st.sidebar.success(f"Agent ON (pid {_side_st.get('pid')}) · until Stop")
 else:
@@ -500,7 +530,7 @@ if st.sidebar.button("Start", type="primary", key="sidebar_start_agent"):
 if st.sidebar.button(
     "Stop",
     key="sidebar_stop_agent",
-    disabled=_cloud or not _side_st.get("alive"),
+    disabled=not _my_hunt_on(),
 ):
     st.session_state.pop("hunt_notice", None)
     stop_continuous_hunt(get_session_slug())
@@ -658,7 +688,7 @@ elif page == "Overview":
             "or **Find jobs now**. Check nickname matches the one you hunted with."
         )
     elif _cloud:
-        st.info("Cloud one-shot: press **Find jobs now** / **Start hunting** to refresh.")
+        st.info("Press **Start** to keep searching, or **Find jobs now** for one quick round.")
     elif agent_live.get("alive"):
         st.success("BG agent live — continuous hunt on VPS/local.")
     else:
