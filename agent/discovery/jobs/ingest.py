@@ -553,7 +553,7 @@ def run_job_discovery(
                 volume=False,
                 timeout=visa_fast_timeout,
                 tag="fast",
-                sources="arbeitnow,landingjobs,remoteok",
+                sources="arbeitnow,landingjobs,remoteok,himalayas,jobicy",
             )
             for j in fast_jobs:
                 j.setdefault("source", j.get("source") or "visa_fast")
@@ -586,7 +586,10 @@ def run_job_discovery(
             vol_timeout = visa_volume_timeout
             use_full_volume = True
             if dry_streak >= 1:
-                vol_sources = "arbeitnow,remoteok,weworkremotely,landingjobs"
+                vol_sources = (
+                    "arbeitnow,remoteok,weworkremotely,landingjobs,"
+                    "himalayas,jobicy,workingnomads,hackernews_whoishiring"
+                )
                 vol_timeout = min(visa_volume_timeout, 300)
                 use_full_volume = False
             vol_jobs = _visa_discover(
@@ -672,7 +675,10 @@ def run_job_discovery(
                     volume=False,
                     timeout=visa_fast_timeout,
                     tag="fast_esc",
-                    sources="arbeitnow,landingjobs,remoteok,weworkremotely",
+                    sources=(
+                        "arbeitnow,landingjobs,remoteok,weworkremotely,"
+                        "himalayas,jobicy,workingnomads,hackernews_whoishiring"
+                    ),
                 )
                 for j in more:
                     j.setdefault("source", j.get("source") or "visa_fast_escalate")

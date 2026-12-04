@@ -29,6 +29,17 @@ except ImportError:  # pragma: no cover — Streamlit stale module cache
             return score_job(rec)
         return score_client(rec)
 
+try:
+    from job_scraper.engine.scam import (
+        extract_published_emails,
+        scam_flags,
+        should_drop_scam,
+    )
+except ImportError:  # pragma: no cover
+    extract_published_emails = None  # type: ignore[assignment]
+    scam_flags = None  # type: ignore[assignment]
+    should_drop_scam = None  # type: ignore[assignment]
+
 
 @dataclass
 class GateResult:
@@ -61,6 +72,7 @@ def apply_quality_gates(
         "drop_stale": 0,
         "drop_geo": 0,
         "drop_path": 0,
+        "drop_scam": 0,
         "drop_inferred_email": 0,
         "drop_no_signal": 0,
     }
@@ -72,6 +84,40 @@ def apply_quality_gates(
 
         # Infer posted date (LinkedIn snowflake / "4mo") before age + dedupe checks
         enrich_posted_date(rec)
+
+        # Scam heuristics (2+ flags → drop; 1 flag → warn in evidence)
+        if scam_flags is not None and should_drop_scam is not None:
+            emails = []
+            if extract_published_emails is not None:
+                emails = extract_published_emails(
+                    rec.description or "",
+                    rec.evidence or "",
+                    getattr(rec, "contact_email", "") or "",
+                )
+            flags = scam_flags(
+                title=rec.role_or_title or "",
+                description=rec.description or "",
+                emails=emails,
+                has_apply_path=bool(url),
+            )
+            if should_drop_scam(flags):
+                counts["drop_scam"] += 1
+                result.dropped.append(
+                    {
+                        "company": rec.company,
+                        "title": rec.role_or_title,
+                        "reason": f"scam:{','.join(flags)}",
+                        "url": url,
+                    }
+                )
+                continue
+            if flags:
+                note = f"scam_warn={','.join(flags)}"
+                if rec.evidence:
+                    if "scam_warn=" not in rec.evidence:
+                        rec.evidence = f"{rec.evidence} | {note}"[:800]
+                else:
+                    rec.evidence = note
 
         # Hard geo block — no India / India-primary listings
         geo_why = geo_drop_reason(rec)

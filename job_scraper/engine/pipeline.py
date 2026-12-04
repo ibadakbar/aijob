@@ -48,12 +48,16 @@ DEFAULT_SOURCES = [
     "landingjobs",
 ]
 
-# Board-volume pack (JobSpy / jobdrop / Hiring Cafe ideas) — opt-in via --volume
+# Board-volume pack (JobSpy / jobdrop / Hiring Cafe + remote-job-hunter boards)
 VOLUME_SOURCES = [
     "jobspy",
     "remoteok",
     "weworkremotely",
     "hiringcafe",
+    "himalayas",
+    "jobicy",
+    "workingnomads",
+    "hackernews_whoishiring",
 ]
 
 
@@ -84,6 +88,8 @@ def discover(
     arbeitnow_pages: int = 2,
     max_jobs_per_source: int = 150,
     include_stubs_in_meta: bool = True,
+    watchlist_urls: Optional[list[str]] = None,
+    expand_ats_from_results: bool = True,
 ) -> dict[str, Any]:
     """Run live adapters and return ranked, deduped jobs + scrape-compatible hits."""
     wanted = set(sources or DEFAULT_SOURCES)
@@ -139,6 +145,32 @@ def discover(
         errors.extend(result.errors)
         source_meta["hiringcafe"] = {"count": len(result.jobs), **result.meta}
 
+    if "himalayas" in wanted:
+        result = LIVE_SOURCES["himalayas"]().fetch(max_jobs=min(40, max_jobs_per_source))
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta["himalayas"] = {"count": len(result.jobs), **result.meta}
+
+    if "jobicy" in wanted:
+        result = LIVE_SOURCES["jobicy"]().fetch(max_jobs=min(50, max_jobs_per_source))
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta["jobicy"] = {"count": len(result.jobs), **result.meta}
+
+    if "workingnomads" in wanted:
+        result = LIVE_SOURCES["workingnomads"]().fetch(max_jobs=min(50, max_jobs_per_source))
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta["workingnomads"] = {"count": len(result.jobs), **result.meta}
+
+    if "hackernews_whoishiring" in wanted:
+        result = LIVE_SOURCES["hackernews_whoishiring"]().fetch(
+            max_jobs=min(80, max_jobs_per_source)
+        )
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta["hackernews_whoishiring"] = {"count": len(result.jobs), **result.meta}
+
     for key in (
         "greenhouse",
         "ashby",
@@ -158,6 +190,26 @@ def discover(
         collected.extend(result.jobs)
         errors.extend(result.errors)
         source_meta[key] = {"count": len(result.jobs), **result.meta}
+
+    # ATS URL → slug → full board (watchlist + URLs found in this run)
+    ats_seed_urls: list[str] = list(watchlist_urls or [])
+    if expand_ats_from_results:
+        ats_seed_urls.extend(j.url for j in collected if j.url)
+    if ats_seed_urls:
+        from .ats_expand import expand_ats_urls
+
+        expanded, expand_errs, expand_meta = expand_ats_urls(
+            ats_seed_urls,
+            max_jobs=min(80, max_jobs_per_source),
+            max_per_board=8,
+        )
+        if expanded:
+            collected.extend(expanded)
+        errors.extend(expand_errs)
+        source_meta["ats_expand"] = {
+            "count": len(expanded),
+            **expand_meta,
+        }
 
     if include_stubs_in_meta:
         for name, stub in STUB_SOURCES.items():

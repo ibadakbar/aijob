@@ -4,7 +4,10 @@ from .arbeitnow import ArbeitnowSource
 from .ashby import AshbySource
 from .base import SourceAdapter
 from .greenhouse import GreenhouseSource
+from .hackernews_whoishiring import HackerNewsWhoIsHiringSource
+from .himalayas import HimalayasSource
 from .hiringcafe import HiringCafeSource
+from .jobicy import JobicySource
 from .jobspy_boards import JobSpyBoardsSource
 from .landingjobs import LandingJobsSource
 from .lever import LeverSource
@@ -16,6 +19,7 @@ from .stubs import EURES_STUB, RELOCATE_ME_STUB, WELLFOUND_STUB
 from .teamtailor import TeamtailorSource
 from .weworkremotely import WeWorkRemotelySource
 from .workable import WorkableSource
+from .workingnomads import WorkingNomadsSource
 
 LIVE_SOURCES = {
     "arbeitnow": ArbeitnowSource,
@@ -32,6 +36,10 @@ LIVE_SOURCES = {
     "remoteok": RemoteOKSource,
     "weworkremotely": WeWorkRemotelySource,
     "hiringcafe": HiringCafeSource,
+    "himalayas": HimalayasSource,
+    "jobicy": JobicySource,
+    "workingnomads": WorkingNomadsSource,
+    "hackernews_whoishiring": HackerNewsWhoIsHiringSource,
 }
 
 STUB_SOURCES = {
@@ -58,4 +66,8 @@ __all__ = [
     "RemoteOKSource",
     "WeWorkRemotelySource",
     "HiringCafeSource",
+    "HimalayasSource",
+    "JobicySource",
+    "WorkingNomadsSource",
+    "HackerNewsWhoIsHiringSource",
 ]
