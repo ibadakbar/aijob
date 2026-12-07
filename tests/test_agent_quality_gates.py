@@ -33,7 +33,8 @@ def test_path_gate_drops_fake_remote():
     )
     keep, reason, path = path_gate(rec)
     assert keep is False
-    assert "fake-remote" in reason or "country-only" in reason
+    # JD-body eligibility check now names the lock before the path check runs
+    assert "fake-remote" in reason or "country-only" in reason or "country_locked" in reason
     assert path is None
 
 
@@ -160,7 +161,7 @@ def test_pipeline_zero_repeat(tmp_path: Path):
         id=make_opportunity_id("job", "DupCo", "Other Title", "https://example.com/other"),
         opportunity_type="job",
         company="DupCo",
-        role_or_title="Other Title — Remote worldwide from anywhere",
+        role_or_title="React Developer — Remote worldwide from anywhere",
         description="Remote worldwide. We hire from anywhere.",
         remote_type="remote",
         source_url="https://example.com/other",

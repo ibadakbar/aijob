@@ -6,7 +6,14 @@ from typing import Optional
 
 from agent.models.opportunity import OpportunityRecord
 from job_scraper.engine.model import NormalizedJob, SponsorshipResult
-from job_scraper.engine.normalize import TARGET_COUNTRIES
+from job_scraper.engine.eligibility import (
+    attendance_requirement,
+    country_restriction,
+    has_widening_phrase,
+    visa_refusal,
+)
+from job_scraper.engine.markets import country_code
+from job_scraper.engine.normalize import detect_country
 from job_scraper.engine.path_filter import path_ab_verdict
 
 
@@ -48,9 +55,10 @@ def _to_normalized(rec: OpportunityRecord) -> NormalizedJob:
     elif (rec.relocation_support or "").lower() in ("no", "false", "0"):
         reloc = False
 
-    country = (rec.country or "").strip().upper() or None
-    if country and len(country) != 2:
-        country = None
+    raw_country = (rec.country or "").strip()
+    country = country_code(raw_country) if raw_country else None
+    if not country:
+        country = detect_country(rec.location or "") or None
 
     return NormalizedJob(
         title=rec.role_or_title or "",
@@ -68,6 +76,63 @@ def _to_normalized(rec: OpportunityRecord) -> NormalizedJob:
         ),
         raw={"path": rec.path},
     )
+
+
+def _authorized_in() -> list[str]:
+    """Countries the candidate can work in without a visa (profile, else home country)."""
+    try:
+        from agent.profile.loader import get_active_profile
+
+        prof = get_active_profile()
+        auth = list(getattr(prof, "authorized_in", None) or [])
+        if auth:
+            return auth
+        home = detect_country(getattr(prof, "location", "") or "")
+        return [home] if home else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _eligibility_check(rec: OpportunityRecord) -> str:
+    """Drop reason from the JD body, or '' to continue.
+
+    - remote listing whose body demands office days → relabelled hybrid
+    - JD locks the role to a country/region the candidate is not authorised in
+    - JD explicitly refuses visa sponsorship (outside the candidate's countries)
+    Pakistan-local (home market) listings skip the visa/country checks.
+    """
+    text = f"{rec.description or ''}\n{rec.evidence or ''}"
+    if not text.strip():
+        return ""
+    from agent.quality.screening import add_note
+
+    if _workplace(rec) == "remote":
+        office = attendance_requirement(text)
+        if office:
+            rec.remote_type = "hybrid"
+            add_note(rec, f'geo_mismatch: listed remote but JD says "{office[:90]}"')
+
+    auth = _authorized_in()
+    home_isos = {country_code(a) or a.upper() for a in auth}
+    rec_iso = country_code(rec.country or "") or detect_country(rec.location or "") or ""
+    if rec_iso and rec_iso in home_isos:
+        return ""  # home market: any mode, no visa needed
+
+    lock = country_restriction(text, authorized_in=auth)
+    if lock:
+        where = lock.place or "a specific country"
+        return f'country_locked: JD limits applicants to {where} — "{lock.phrase[:110]}"'
+
+    refusal = visa_refusal(text)
+    if refusal and not has_widening_phrase(text):
+        # A remote role with no country lock needs no visa: a refusal only binds
+        # when the job sits in one specific foreign country (onsite/hybrid, or a
+        # remote listing pinned to a single country).
+        pinned = bool(rec_iso) and (rec.country or "") not in ("Worldwide", "Multiple")
+        if _workplace(rec) in ("onsite", "hybrid") or pinned:
+            return f'no_sponsorship: "{refusal[:110]}"'
+        add_note(rec, "visa_note: JD refuses sponsorship (remote, no country lock)")
+    return ""
 
 
 def path_gate(rec: OpportunityRecord) -> tuple[bool, str, Optional[str]]:
@@ -91,6 +156,11 @@ def path_gate(rec: OpportunityRecord) -> tuple[bool, str, Optional[str]]:
         # contact-led rows without clear workplace stay
         return True, f"soft_keep_contact_type:{reason}", rec.path or None
 
+    # Read the JD body for who may really apply (career-ops eligibility rules)
+    elig_drop = _eligibility_check(rec)
+    if elig_drop:
+        return False, elig_drop, None
+
     job = _to_normalized(rec)
     path, reason = path_ab_verdict(job)
     if path:
@@ -102,13 +172,11 @@ def path_gate(rec: OpportunityRecord) -> tuple[bool, str, Optional[str]]:
     # worldwide wording. Real fake-remote / US-only rows are still dropped.
     if "fake-remote" not in reason and "outside targets" not in reason:
         wp = _workplace(rec)
-        country = (rec.country or "").strip().upper()
         if reason.startswith("remote without sponsorship"):
             rec.path = "C"
             return True, f"relaxed_keep:{reason}", "C"
-        if wp in ("onsite", "hybrid") and country in TARGET_COUNTRIES:
-            rec.path = "C"
-            return True, f"relaxed_keep:{reason}", "C"
+        # Onsite / hybrid is never relaxed: it needs visa sponsorship or
+        # relocation (Path B), or Pakistan (Path PK, any mode).
         if wp == "unknown" and "remote" in f"{rec.role_or_title} {rec.location}".casefold():
             rec.path = "C"
             return True, f"relaxed_keep:{reason}", "C"

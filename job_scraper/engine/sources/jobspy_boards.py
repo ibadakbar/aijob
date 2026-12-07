@@ -14,28 +14,13 @@ from __future__ import annotations
 from typing import Any
 
 from ..model import NormalizedJob
+from ..markets import INDEED_COUNTRIES, LOCAL_ANY_MODE_COUNTRIES
 from ..normalize import detect_country, detect_workplace, strip_html, title_matches_roles
 from ..sponsorship import classify_sponsorship
 from .base import FetchResult, SourceAdapter, SourceMeta
 
-# Target-geo Indeed hosts for remote / visa / relocation depth (Ibad profile).
-WORLDWIDE_INDEED_COUNTRIES = [
-    "USA",
-    "UK",
-    "Canada",
-    "Germany",
-    "Netherlands",
-    "Ireland",
-    "Australia",
-    "New Zealand",
-    "UAE",
-    "Switzerland",
-    "Sweden",
-    "Denmark",
-    "Finland",
-    "Saudi Arabia",
-    "Qatar",
-]
+# Target-geo Indeed hosts for remote / visa / relocation depth (from markets.py).
+WORLDWIDE_INDEED_COUNTRIES = list(INDEED_COUNTRIES)
 
 # Worldwide: remote OR sponsorship / relocation / hire-anywhere language.
 # Rotated/expanded for Ibad stack (React/Next/TS/SaaS/Shopify/AI).
@@ -82,7 +67,7 @@ class JobSpyBoardsSource(SourceAdapter):
         role_filter: bool = True,
         max_jobs: int = 180,
         worldwide_countries: list[str] | None = None,
-        pakistan: bool = True,
+        pakistan: bool | None = None,
         **_: Any,
     ) -> FetchResult:
         try:
@@ -93,6 +78,10 @@ class JobSpyBoardsSource(SourceAdapter):
                 errors=["jobspy not installed — pip install python-jobspy"],
                 meta={"installed": False},
             )
+
+        if pakistan is None:
+            # Pakistan any-mode sweep (home market, every workplace mode).
+            pakistan = "PK" in LOCAL_ANY_MODE_COUNTRIES
 
         jobs: list[NormalizedJob] = []
         errors: list[str] = []

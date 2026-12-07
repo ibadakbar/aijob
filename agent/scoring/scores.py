@@ -167,7 +167,15 @@ def score_job(rec: OpportunityRecord) -> OpportunityRecord:
     rec.opportunity_score = round(min(100, total), 1)
     rec.grade = grade_from_score(rec.opportunity_score)
     rec.skill_score = round(skill / 30 * 100, 1) if skill else 0
-    _apply_grade_a_gate(rec)
+    # One score→action table for jobs: 1-5 fit with Strong apply / Apply /
+    # Maybe / Skip bands (agent/scoring/fit.py). Replaces the 0-100 grade above,
+    # which demanded a contact for grade A and so almost never gave one.
+    try:
+        from agent.scoring.fit import apply_fit
+
+        apply_fit(rec)
+    except Exception:  # noqa: BLE001 — never lose a row over scoring
+        _apply_grade_a_gate(rec)
     return rec
 
 

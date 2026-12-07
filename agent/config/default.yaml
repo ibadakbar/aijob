@@ -30,6 +30,22 @@ quality:
   contact_ladder: true   # email → founder LinkedIn → apply URL
   reject_inferred_emails: true
   check_mx: false        # set true if dnspython installed for VERIFIED status
+  # Profile screening (agent/quality/screening.py). Title keywords, levels, years,
+  # employment types and salary floors come from the active workspace profile.
+  screening:
+    agency_mode: flag      # flag = keep + note + lower fit; skip = drop agency posts
+    years_drop_above: 3    # drop when the JD asks >= profile years + this (else label "above band")
+    agencies: []           # extra staffing agencies to flag, e.g. ["Some Recruiting Ltd"]
+  liveness:
+    enabled: true
+    per_cycle: 25          # top active jobs re-checked each cycle (open / closed)
+    recheck_days: 5
+  registry_sweep:
+    enabled: true
+    boards_per_cycle: 250  # employer boards read per jobs cycle (rotates through ~49k)
+    workers: 8
+    dead_recheck_days: 30  # 404 boards are skipped this long
+    empty_recheck_days: 7  # boards with zero jobs are skipped this long
 
 engines:
   jobs:
@@ -47,6 +63,15 @@ engines:
     visa_fast_timeout: 240    # ATS+Arbeitnow only
     visa_volume_timeout: 420  # JobSpy pack (capped; was hanging at 900s)
     board_timeout: 300
+    # 'We are hiring' posts with a published email/phone (free, no logins)
+    hiring_posts:
+      enabled: true
+      linkedin: true          # LinkedIn posts found through web search (no LinkedIn login)
+      linkedin_queries: 8     # searches per jobs cycle
+      telegram: true          # public t.me/s/ channel previews (channels found by search)
+      telegram_channels: []   # add channel names you know, e.g. ["somejobschannel"]
+      mastodon: true
+      bluesky: true
   leads_bridge:
     enabled: true
     prompt: >-
@@ -114,23 +139,33 @@ profile:
     - REST APIs
     - AWS
     - Firebase
-  markets:
+  markets:  # keep in sync with job_scraper/engine/markets.py
     - Germany
     - Netherlands
     - United Kingdom
     - Ireland
+    - Switzerland
+    - Sweden
+    - Norway
+    - Finland
+    - Luxembourg
+    - Austria
+    - Poland
+    - Estonia
+    - Portugal
+    - Spain
+    - Italy
+    - United States
     - Canada
     - Australia
     - New Zealand
-    - United States
-    - Sweden
-    - Finland
-    - Denmark
-    - UAE
+    - United Arab Emirates
     - Saudi Arabia
     - Qatar
-    - Switzerland
-    - Pakistan
-    - Worldwide remote
+    - Bahrain
+    - Kuwait
+    - Singapore
+    - Europe (Remote)
+    - EMEA (Remote)
   exclude_markets:
     - India

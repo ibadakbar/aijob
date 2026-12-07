@@ -23,6 +23,7 @@ for _mod_name in list(sys.modules):
         del sys.modules[_mod_name]
 importlib.invalidate_caches()
 
+from agent.dashboard.listing_filters import render_listing_filters  # noqa: E402
 from agent.apply_assist import (  # noqa: E402
     CANDIDATE,
     is_arbeitnow,
@@ -218,6 +219,17 @@ def sort_newest_found(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
     )
 
 
+def _open_link_config() -> dict[str, Any]:
+    """'Open' column: a clickable link that opens the listing in a new tab."""
+    try:
+        return {"Open": st.column_config.LinkColumn("Open", display_text="Open \u2197", width="small")}
+    except Exception:  # noqa: BLE001 — older Streamlit: plain link column
+        try:
+            return {"Open": st.column_config.LinkColumn("Open")}
+        except Exception:  # noqa: BLE001
+            return {}
+
+
 def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
     data = []
     for r in sort_newest_found(rows):
@@ -239,6 +251,7 @@ def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
                 "Intent": r.intent_classification,
                 "Source": r.source_name,
                 "URL": r.source_url,
+                "Open": r.source_url,
                 "Status": r.status,
                 # Posted = listing publish date only (no fake 12:00 AM)
                 "Posted": format_12h(r.posted_date) if r.posted_date else "",
@@ -368,6 +381,8 @@ if page == "Overview":
     st.subheader("Excel opportunities (live)")
     ov_rows = _visible_rows(store.load_all_opportunities())
     ov_rows, date_label = render_date_filter(ov_rows, key_prefix="overview")
+    ov_rows, _flt = render_listing_filters(ov_rows, key_prefix="overview")
+    date_label = f"{date_label} · {_flt}"
     ov_q = st.text_input("Filter company / title", key="overview_search")
     ov_min = st.slider("Min score", 0, 100, 0, key="overview_min_score")
     filtered = []
@@ -379,7 +394,7 @@ if page == "Overview":
             continue
         filtered.append(r)
     ov_data = rows_to_table(filtered)
-    st.dataframe(ov_data, use_container_width=True, height=480)
+    st.dataframe(ov_data, use_container_width=True, height=480, column_config=_open_link_config())
     st.caption(
         f"{len(ov_data)} rows · newest Found at on top · "
         f"Found at = when found · Posted = date only · {date_label}"
@@ -493,6 +508,8 @@ elif page == "Clients":
         if r.opportunity_type.lower() == "client"
     ]
     rows, date_label = render_date_filter(rows, key_prefix="clients")
+    rows, _flt = render_listing_filters(rows, key_prefix="clients")
+    date_label = f"{date_label} · {_flt}"
     f1, f2, f3 = st.columns(3)
     only_email = f1.checkbox("Has email", value=False, key="clients_email")
     only_phone = f2.checkbox("Has phone", value=False, key="clients_phone")
@@ -542,10 +559,11 @@ elif page == "Clients":
                 "Intent": r.intent_classification,
                 "Source": r.source_name,
                 "URL": r.source_url,
+                "Open": r.source_url,
                 "Status": r.status,
             }
         )
-    st.dataframe(client_view, use_container_width=True, height=520)
+    st.dataframe(client_view, use_container_width=True, height=520, column_config=_open_link_config())
     with_email = sum(1 for r in filtered if r.contact_email)
     with_phone = sum(1 for r in filtered if getattr(r, "contact_phone", ""))
     st.caption(
@@ -586,6 +604,8 @@ elif page in (
         rows = [r for r in rows if r.opportunity_type.lower() in type_filter]
 
     rows, date_label = render_date_filter(rows, key_prefix=page.replace(" ", "_").lower())
+    rows, _flt = render_listing_filters(rows, key_prefix=page.replace(" ", "_").lower())
+    date_label = f"{date_label} · {_flt}"
     min_score = st.slider("Min score", 0, 100, 0)
     grade = st.multiselect("Grade", ["A", "B", "C", "Low"], default=["A", "B", "C", "Low"])
     q = st.text_input("Search company / title")
@@ -600,7 +620,7 @@ elif page in (
             continue
         filtered.append(r)
     data = rows_to_table(filtered)
-    st.dataframe(data, use_container_width=True, height=520)
+    st.dataframe(data, use_container_width=True, height=520, column_config=_open_link_config())
     st.caption(
         f"{len(data)} rows · newest on top · "
         f"Found at = current time when saved · Posted = listing publish date · "
@@ -610,6 +630,8 @@ elif page in (
 elif page == "Contacts":
     rows = [r for r in _visible_rows(store.load_all_opportunities()) if r.contact_email]
     rows, date_label = render_date_filter(rows, key_prefix="contacts")
+    rows, _flt = render_listing_filters(rows, key_prefix="contacts")
+    date_label = f"{date_label} · {_flt}"
     st.dataframe(
         [
             {

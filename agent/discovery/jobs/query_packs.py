@@ -22,10 +22,10 @@ class QueryPack:
     notes: str = ""
 
 
-# Target ISO countries (no India). freehire --country OR group.
-TARGET_COUNTRIES = (
-    "DE,NL,GB,IE,US,CA,AU,NZ,SE,DK,FI,NO,BE,CH,CZ,AE,SA,QA,PK,SG"
-)
+from job_scraper.engine.markets import LOCAL_ANY_MODE_COUNTRIES, iso_csv
+
+# Target ISO countries (from job_scraper/engine/markets.py). freehire --country OR group.
+TARGET_COUNTRIES = iso_csv()
 
 # Shared facet defaults for freehire remote discovery.
 _BASE_REMOTE = {
@@ -95,7 +95,9 @@ QUERY_PACKS: list[QueryPack] = [
         },
         jobspy_query=(
             '(React OR Next.js OR TypeScript) (relocation OR "visa sponsorship" OR "will sponsor") '
-            '(Germany OR Netherlands OR Ireland OR "United Kingdom")'
+            '(Germany OR Netherlands OR Ireland OR "United Kingdom" OR Switzerland OR '
+            'Sweden OR Norway OR Finland OR Austria OR Luxembourg OR Poland OR Estonia OR '
+            'Portugal OR Spain OR Italy)'
         ),
         notes="Path B onsite/hybrid with sponsor language",
     ),
@@ -207,18 +209,60 @@ QUERY_PACKS: list[QueryPack] = [
         notes="Primary EU/UK markets",
     ),
     QueryPack(
+        id="market_nordics_dach",
+        label="Nordics + CH/AT/LU remote",
+        approach="market",
+        freehire_q='title:React OR title:Next.js OR title:TypeScript OR title:"Full Stack"',
+        freehire_extra={
+            "remote": "remote",
+            "country": "SE,NO,FI,CH,AT,LU",
+            "jobage": 21,
+            "limit": 15,
+        },
+        jobspy_query='React OR Next.js TypeScript remote (Sweden OR Norway OR Finland OR Switzerland OR Austria OR Luxembourg)',
+        notes="Nordics + Switzerland / Austria / Luxembourg",
+    ),
+    QueryPack(
+        id="market_eu_south_east",
+        label="PL/EE + Iberia/Italy remote",
+        approach="market",
+        freehire_q='title:React OR title:Next.js OR title:TypeScript OR title:"Full Stack"',
+        freehire_extra={
+            "remote": "remote",
+            "country": "PL,EE,PT,ES,IT",
+            "jobage": 21,
+            "limit": 15,
+        },
+        jobspy_query='React OR Next.js TypeScript remote (Poland OR Estonia OR Portugal OR Spain OR Italy)',
+        notes="Poland / Estonia / Portugal / Spain / Italy",
+    ),
+    QueryPack(
+        id="market_emea_remote",
+        label="Europe / EMEA remote (region)",
+        approach="market",
+        freehire_q='title:React OR title:Next.js OR title:TypeScript OR title:"Full Stack"',
+        freehire_extra={
+            "remote": "remote",
+            "region": "eu,uk,mena",
+            "jobage": 14,
+            "limit": 15,
+        },
+        jobspy_query='React OR Next.js TypeScript ("remote Europe" OR "remote EMEA" OR "anywhere in Europe" OR EMEA)',
+        notes="Europe (Remote) + EMEA (Remote) regions",
+    ),
+    QueryPack(
         id="market_anz_mena",
         label="AU/NZ + MENA remote",
         approach="market",
         freehire_q='title:React OR title:Next.js OR title:"Full Stack"',
         freehire_extra={
             "remote": "remote",
-            "country": "AU,NZ,AE,SA,QA,SG,PK",
+            "country": "AU,NZ,AE,SA,QA,BH,KW,SG",
             "jobage": 21,
             "limit": 12,
         },
-        jobspy_query='React OR Next.js (Australia OR "New Zealand" OR UAE OR Dubai OR Pakistan) remote',
-        notes="ANZ + Gulf + PK",
+        jobspy_query='React OR Next.js (Australia OR "New Zealand" OR UAE OR Dubai OR Qatar OR Bahrain OR Kuwait OR Singapore) remote',
+        notes="ANZ + Gulf + Singapore",
     ),
     QueryPack(
         id="market_na_remote_intl",
@@ -290,6 +334,10 @@ QUERY_PACKS: list[QueryPack] = [
         notes="PK path exception when international dry",
     ),
 ]
+
+# Pakistan-local pack only while Pakistan is an any-mode home market (markets.py).
+if "PK" not in LOCAL_ANY_MODE_COUNTRIES:
+    QUERY_PACKS = [p for p in QUERY_PACKS if p.id != "emergency_pk_local"]
 
 
 SPONSORSHIP_PACK_IDS = {

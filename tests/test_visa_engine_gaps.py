@@ -123,6 +123,56 @@ def test_path_pk_hybrid_from_sweep_tag():
     assert path == "PK"
 
 
+def test_path_pk_disabled_when_switched_off(monkeypatch):
+    import job_scraper.engine.path_filter as pf
+
+    monkeypatch.setattr(pf, "LOCAL_ANY_MODE_COUNTRIES", ())
+    job = _job(
+        workplace="onsite",
+        location="Karachi, Pakistan",
+        country="PK",
+        description="React developer. Office in Karachi.",
+    )
+    path, _ = path_ab_verdict(job)
+    assert path is None
+
+
+def test_onsite_target_country_without_visa_dropped():
+    job = _job(
+        workplace="onsite",
+        location="Berlin, Germany",
+        country="DE",
+        description="Onsite in our Berlin office.",
+    )
+    path, _ = path_ab_verdict(job)
+    assert path is None
+
+
+def test_onsite_sponsorship_outside_supported_markets_dropped():
+    job = _job(
+        workplace="onsite",
+        location="Paris, France",
+        country="FR",
+        description="React engineer. We offer visa sponsorship.",
+        sponsorship=SponsorshipResult(classification="verified_in_listing", confidence=0.9),
+    )
+    path, reason = path_ab_verdict(job)
+    assert path is None
+    assert "outside targets" in reason
+
+
+def test_onsite_sponsorship_new_market_kept():
+    job = _job(
+        workplace="onsite",
+        location="Warsaw, Poland",
+        country="PL",
+        description="React engineer. We offer visa sponsorship.",
+        sponsorship=SponsorshipResult(classification="verified_in_listing", confidence=0.9),
+    )
+    path, _ = path_ab_verdict(job)
+    assert path == "B"
+
+
 def test_filter_path_ab_keeps_and_reports_near_miss():
     good = _job(
         url="https://example.com/a",

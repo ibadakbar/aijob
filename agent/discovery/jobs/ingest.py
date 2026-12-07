@@ -200,10 +200,14 @@ def _enrich_path_hints(job: dict[str, Any]) -> dict[str, Any]:
         job["sponsorship"] = sp
         job["path"] = job.get("path") or "A"
         job["workplace"] = job.get("workplace") or "remote"
-    # Pakistan-local keep path
+    # Pakistan-local keep path (any workplace mode)
+    from job_scraper.engine.markets import LOCAL_ANY_MODE_COUNTRIES
+
     country = str(job.get("country") or "").casefold()
     loc = str(job.get("location") or "").casefold()
-    if country in ("pakistan", "pk") or "karachi" in loc or "pakistan" in loc:
+    if "PK" in LOCAL_ANY_MODE_COUNTRIES and (
+        country in ("pakistan", "pk") or "karachi" in loc or "pakistan" in loc
+    ):
         job["path"] = job.get("path") or "PK"
         job["country"] = job.get("country") or "Pakistan"
     return job
@@ -254,7 +258,7 @@ def job_dict_to_record(job: dict[str, Any]) -> OpportunityRecord:
         opportunity_type="job",
         company=company,
         role_or_title=title,
-        description=str(job.get("description") or "")[:2000],
+        description=str(job.get("description") or "")[:6000],
         required_skills=skills_s,
         country=str(job.get("country") or ""),
         location=str(job.get("location") or ""),
@@ -275,7 +279,62 @@ def job_dict_to_record(job: dict[str, Any]) -> OpportunityRecord:
         sponsorship_class=sclass,
         skill_score=skill,
     )
+    # Contacts printed in the listing itself (hiring posts: "send your CV to x@gmail.com")
+    if job.get("contact_email"):
+        rec.contact_email = str(job["contact_email"])
+        rec.email_status = "PUBLIC_UNVERIFIED"
+    for key in ("contact_phone", "contact_whatsapp", "contact_name", "company_website"):
+        if job.get(key) and hasattr(rec, key):
+            setattr(rec, key, str(job[key]))
     return score_job(rec)
+
+
+def _hiring_posts_config() -> dict[str, Any]:
+    """engines.jobs.hiring_posts from agent/config/default.yaml (defaults: all on)."""
+    try:
+        import yaml
+
+        cfg = yaml.safe_load((ROOT / "agent" / "config" / "default.yaml").read_text(encoding="utf-8")) or {}
+        hp = ((cfg.get("engines") or {}).get("jobs") or {}).get("hiring_posts")
+        return hp if isinstance(hp, dict) else {"enabled": bool(hp) if hp is not None else True}
+    except Exception:  # noqa: BLE001
+        return {"enabled": True}
+
+
+def _quality_config(key: str) -> dict[str, Any]:
+    """quality.<key> from agent/config/default.yaml ({} when missing)."""
+    try:
+        import yaml
+
+        cfg = yaml.safe_load((ROOT / "agent" / "config" / "default.yaml").read_text(encoding="utf-8")) or {}
+        val = (cfg.get("quality") or {}).get(key)
+        return dict(val) if isinstance(val, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _registry_sweep(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Read the next slice of the employer registry (career-ops boards, CC BY 4.0)."""
+    from agent.profile.loader import get_active_profile
+    from agent.profile.workspace import workspace_dir
+    from agent.quality.screening import TitleFilter
+    from job_scraper.engine.pipeline import load_boards
+    from job_scraper.engine.registry import sweep
+
+    tf = TitleFilter.from_profile(get_active_profile())
+
+    def title_ok(title: str) -> bool:
+        return tf.verdict(title)[0]
+
+    return sweep(
+        state_path=workspace_dir() / "tmp" / "registry_state.json",
+        boards_per_cycle=int(cfg.get("boards_per_cycle", 250)),
+        workers=int(cfg.get("workers", 8)),
+        dead_recheck_days=int(cfg.get("dead_recheck_days", 30)),
+        empty_recheck_days=int(cfg.get("empty_recheck_days", 7)),
+        title_ok=title_ok,
+        curated=load_boards(),
+    )
 
 
 def _dedupe_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -637,6 +696,45 @@ def run_job_discovery(
         except Exception as exc:  # noqa: BLE001
             log.warning("board_light failed: %s", exc)
             strategy_results["board_light"] = {"ok": False, "error": str(exc)}
+
+    # --- Strategy: employer-registry sweep (rotating slice of ~29k ATS boards) ---
+    reg_cfg = _quality_config("registry_sweep")
+    if is_software and reg_cfg.get("enabled", True):
+        strategies_run.append("registry_sweep")
+        scrape_start("registry_sweep", note=f"boards_per_cycle={reg_cfg.get('boards_per_cycle', 250)}")
+        try:
+            reg = _registry_sweep(reg_cfg)
+            reg_jobs = list(reg.get("jobs") or [])
+            for j in reg_jobs:
+                j.setdefault("source", "registry_sweep")
+                j["approach"] = "registry_sweep"
+            all_jobs.extend(reg_jobs)
+            strategy_results["registry_sweep"] = {"ok": True, "hits": len(reg_jobs), **(reg.get("meta") or {})}
+            scrape_done("registry_sweep", hits=len(reg_jobs), samples=reg_jobs)
+            note(f"Registry sweep → {len(reg_jobs)} jobs {reg.get('meta') or ''}")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("registry_sweep failed: %s", exc)
+            scrape_done("registry_sweep", error=str(exc))
+            strategy_results["registry_sweep"] = {"ok": False, "error": str(exc)}
+
+    # --- Strategy: 'We are hiring' social posts with a published email/phone ---
+    # LinkedIn posts via free search (no login), Telegram channels, Mastodon, Bluesky
+    hp_cfg = _hiring_posts_config()
+    if hp_cfg.get("enabled", True):
+        strategies_run.append("hiring_posts")
+        scrape_start("hiring_posts", note="LinkedIn posts (search) + Telegram + Mastodon + Bluesky")
+        try:
+            from agent.discovery.jobs.hiring_posts import find_hiring_posts
+
+            hp = find_hiring_posts(config=hp_cfg, cursor=cycle)
+            hp_jobs = list(hp.get("jobs") or [])
+            all_jobs.extend(hp_jobs)
+            strategy_results["hiring_posts"] = {"ok": True, "hits": len(hp_jobs), "per_source": hp.get("per_source")}
+            scrape_done("hiring_posts", hits=len(hp_jobs), samples=hp_jobs)
+            note(f"Hiring posts → {len(hp_jobs)} with email/phone {hp.get('per_source') or ''}")
+        except Exception as exc:  # noqa: BLE001
+            scrape_done("hiring_posts", error=str(exc))
+            strategy_results["hiring_posts"] = {"ok": False, "error": str(exc)}
 
     note(f"jobs raw pool={len(all_jobs)} before gate (strategies={strategies_run})")
     jobs, gated, result = _gate_and_upsert(

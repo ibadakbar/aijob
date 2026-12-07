@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import subprocess
 import time
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.activity_log import note, scrape_done, scrape_start
+from job_scraper.engine.markets import LINKEDIN_HUBS
 
 ROOT = Path(__file__).resolve().parents[3]
 CLI = ROOT / ".agents" / "skills" / "linkedin-search" / "cli" / "src" / "cli.ts"
@@ -102,22 +104,12 @@ PATH_A_QUERIES: list[LinkedInQuery] = [
 ]
 
 # Path B — hub cities + sponsorship / relocation (no remote-only filter)
-PATH_B_HUBS: list[tuple[str, str]] = [
-    ("Berlin, Germany", "li_b_berlin"),
-    ("Amsterdam, Netherlands", "li_b_amsterdam"),
-    ("London, United Kingdom", "li_b_london"),
-    ("Dublin, Ireland", "li_b_dublin"),
-    ("Munich, Germany", "li_b_munich"),
-    ("Zurich, Switzerland", "li_b_zurich"),
-    ("Sydney, Australia", "li_b_sydney"),
-    ("Melbourne, Australia", "li_b_melbourne"),
-    ("Auckland, New Zealand", "li_b_auckland"),
-    ("Toronto, Canada", "li_b_toronto"),
-    ("Dubai, United Arab Emirates", "li_b_dubai"),
-    ("Stockholm, Sweden", "li_b_stockholm"),
-    ("Singapore", "li_b_singapore"),
-    ("Karachi, Pakistan", "li_b_karachi"),
-]
+def _hub_id(loc: str) -> str:
+    return "li_b_" + re.sub(r"[^a-z0-9]+", "_", loc.split(",")[0].strip().lower()).strip("_")
+
+
+# Built from job_scraper/engine/markets.py (one or two hub cities per supported country).
+PATH_B_HUBS: list[tuple[str, str]] = [(loc, _hub_id(loc)) for loc in LINKEDIN_HUBS]
 
 _PATH_B_QUERY = (
     '(React OR Next.js OR TypeScript OR "Full Stack") '

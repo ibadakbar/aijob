@@ -8,25 +8,10 @@ from typing import Optional
 
 from .model import Workplace
 
-# Target markets for this engine (Pakistan outbound).
-TARGET_COUNTRIES = {
-    "DE": ["germany", "deutschland", "berlin", "munich", "münchen", "hamburg", "frankfurt", "cologne", "köln"],
-    "NL": ["netherlands", "holland", "amsterdam", "rotterdam", "utrecht", "eindhoven"],
-    "GB": ["united kingdom", "uk", "england", "scotland", "wales", "london", "manchester", "edinburgh", "belfast", "northern ireland"],
-    "IE": ["ireland", "dublin", "cork", "galway"],
-    "AU": ["australia", "sydney", "melbourne", "brisbane", "perth", "adelaide", "canberra"],
-    "CA": ["canada", "toronto", "vancouver", "montreal", "ottawa", "calgary"],
-    "NZ": ["new zealand", "auckland", "wellington", "christchurch"],
-    "US": ["united states", "usa", "u.s.", "new york", "san francisco", "seattle", "austin", "boston", "remote - us"],
-    "SE": ["sweden", "stockholm", "gothenburg", "göteborg", "malmö"],
-    "FI": ["finland", "helsinki", "espoo"],
-    "DK": ["denmark", "copenhagen", "aarhus", "øresund"],
-    "AE": ["uae", "united arab emirates", "dubai", "abu dhabi"],
-    "SA": ["saudi arabia", "riyadh", "jeddah", "dammam"],
-    "QA": ["qatar", "doha"],
-    "PK": ["pakistan", "karachi", "lahore", "islamabad"],
-    "CH": ["switzerland", "zurich", "zürich", "geneva", "basel"],
-}
+from .markets import SUPPORTED_COUNTRIES, find_other_country, find_target_country
+
+# Target markets for this engine — derived from markets.py (single source of truth).
+TARGET_COUNTRIES: dict[str, list[str]] = {m.iso: list(m.markers) for m in SUPPORTED_COUNTRIES}
 
 ROLE_KEYWORDS = [
     "software engineer",
@@ -62,20 +47,22 @@ def strip_html(text: str) -> str:
 
 
 def detect_country(location: str, description: str = "") -> Optional[str]:
-    blob = f"{location} {description[:500]}".lower()
-    # Prefer more specific multi-word markers first by sorting markers by length
-    scored: list[tuple[int, str]] = []
-    for code, markers in TARGET_COUNTRIES.items():
-        for m in markers:
-            if m in blob:
-                scored.append((len(m), code))
-                break
-    if not scored:
-        if "remote" in blob and "europe" in blob:
-            return None
-        return None
-    scored.sort(reverse=True)
-    return scored[0][1]
+    """ISO-2 for the listing's country.
+
+    1. A supported country named in the location wins.
+    2. Else a known non-target country in the location (France, Pakistan, ...)
+       is returned so the path gate can drop it as out-of-market.
+    3. Else fall back to a supported country mentioned early in the description.
+    Remote / region-only / unknown locations return ``None``.
+    """
+    loc = location or ""
+    hit = find_target_country(loc)
+    if hit:
+        return hit
+    other = find_other_country(loc)
+    if other:
+        return other
+    return find_target_country(f"{loc} {(description or '')[:500]}")
 
 
 def detect_workplace(location: str, description: str = "", explicit: Optional[str] = None) -> Workplace:

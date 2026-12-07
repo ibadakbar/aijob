@@ -17,6 +17,7 @@ from .freshness import (
     parse_since,
 )
 from .model import NormalizedJob
+from .markets import LOCAL_ANY_MODE_COUNTRIES
 from .normalize import TARGET_COUNTRIES, country_in_targets
 from .path_filter import filter_path_ab
 from .rank import rank_jobs
@@ -48,6 +49,9 @@ DEFAULT_SOURCES = [
     "landingjobs",
 ]
 
+# Country job boards with public JSON APIs (SG, Nordics, PL)
+COUNTRY_SOURCES = ["mycareersfuture", "thehub", "justjoin", "nofluffjobs"]
+
 # Board-volume pack (JobSpy / jobdrop / Hiring Cafe + remote-job-hunter boards)
 VOLUME_SOURCES = [
     "jobspy",
@@ -58,6 +62,7 @@ VOLUME_SOURCES = [
     "jobicy",
     "workingnomads",
     "hackernews_whoishiring",
+    *COUNTRY_SOURCES,
 ]
 
 
@@ -171,6 +176,15 @@ def discover(
         errors.extend(result.errors)
         source_meta["hackernews_whoishiring"] = {"count": len(result.jobs), **result.meta}
 
+    # Country boards (career-ops providers): Singapore, Nordics, Poland
+    for key in COUNTRY_SOURCES:
+        if key not in wanted:
+            continue
+        result = LIVE_SOURCES[key]().fetch(max_jobs=min(40, max_jobs_per_source))
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta[key] = {"count": len(result.jobs), **result.meta}
+
     for key in (
         "greenhouse",
         "ashby",
@@ -215,7 +229,7 @@ def discover(
         for name, stub in STUB_SOURCES.items():
             source_meta[name] = stub.fetch().meta
 
-    preferred = target_countries or set(TARGET_COUNTRIES)
+    preferred = target_countries or (set(TARGET_COUNTRIES) | set(LOCAL_ANY_MODE_COUNTRIES))
     if require_country_match:
         collected = [
             j

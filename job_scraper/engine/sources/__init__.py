@@ -3,6 +3,7 @@
 from .arbeitnow import ArbeitnowSource
 from .ashby import AshbySource
 from .base import SourceAdapter
+from .country_boards import JustJoinSource, MyCareersFutureSource, NoFluffJobsSource, TheHubSource
 from .greenhouse import GreenhouseSource
 from .hackernews_whoishiring import HackerNewsWhoIsHiringSource
 from .himalayas import HimalayasSource
@@ -40,6 +41,10 @@ LIVE_SOURCES = {
     "jobicy": JobicySource,
     "workingnomads": WorkingNomadsSource,
     "hackernews_whoishiring": HackerNewsWhoIsHiringSource,
+    "mycareersfuture": MyCareersFutureSource,
+    "thehub": TheHubSource,
+    "justjoin": JustJoinSource,
+    "nofluffjobs": NoFluffJobsSource,
 }
 
 STUB_SOURCES = {

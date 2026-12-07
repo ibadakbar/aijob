@@ -321,6 +321,22 @@ class AgentRunner:
                 linkedin_max_queries=int(jobs_cfg.get("linkedin_max_queries", 6)),
                 linkedin_timeout=int(jobs_cfg.get("linkedin_timeout", 60)),
             )
+        if engine in ("all", "jobs"):
+            # Retire closed postings among the best open listings (career-ops liveness)
+            try:
+                from agent.discovery.jobs.ingest import _quality_config
+                from agent.quality.liveness_job import run_liveness
+
+                lcfg = _quality_config("liveness")
+                if lcfg.get("enabled", True):
+                    results["liveness"] = run_liveness(
+                        self.store,
+                        per_cycle=int(lcfg.get("per_cycle", 25)),
+                        recheck_days=int(lcfg.get("recheck_days", 5)),
+                    )
+            except Exception as exc:  # noqa: BLE001
+                self.log.warning("liveness failed: %s", exc)
+                results["liveness"] = {"ok": False, "error": str(exc)}
         if engine in ("all", "ats", "jobs") and self._engine_on("companies", True):
             self.log.info("Running ATS/careers deep crawl")
             results["ats"] = run_ats_deep_crawl(

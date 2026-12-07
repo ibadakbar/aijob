@@ -7,12 +7,11 @@ from datetime import date, datetime
 from typing import Optional
 
 from .model import NormalizedJob
+from .markets import LOCAL_ANY_MODE_COUNTRIES
 from .normalize import ROLE_KEYWORDS, TARGET_COUNTRIES
 
-# Default preferred countries (Pakistan → target geos from the upgrade brief + profile).
-DEFAULT_PREFERRED = {
-    "DE", "NL", "GB", "IE", "AU", "CA", "NZ", "US", "SE", "FI", "DK", "AE", "SA", "QA", "PK", "CH"
-}
+# Default preferred countries = the supported markets (markets.py).
+DEFAULT_PREFERRED = set(TARGET_COUNTRIES) | set(LOCAL_ANY_MODE_COUNTRIES)
 
 _SPONSOR_SCORE = {
     "verified_in_listing": 1.0,

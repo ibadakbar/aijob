@@ -84,6 +84,31 @@ def main(argv: list[str] | None = None) -> int:
         help="Public contact-chain: site → /contact /about /team → published email/phone/WhatsApp",
     )
     p_enrich.add_argument("--limit", type=int, default=20, help="Max rows to enrich this run")
+    p_rs = sub.add_parser(
+        "rescreen",
+        help="Re-run current quality rules over stored rows (dry run unless --apply)",
+    )
+    p_rs.add_argument("--apply", action="store_true", help="Write changes (backs up first)")
+    p_rs.add_argument("--all-types", action="store_true", help="Also re-judge clients/founders/agencies")
+    sub.add_parser("filter-audit", help="Show which title keywords keep / drop listings")
+    p_reg = sub.add_parser("registry-sweep", help="Read the next slice of the employer registry (~29k ATS boards)")
+    p_reg.add_argument("--boards", type=int, default=0, help="Boards this run (default: config)")
+    p_reg.add_argument("--ingest", action="store_true", help="Gate and save hits to Excel (else print only)")
+    sub.add_parser("registry-status", help="Registry rotation progress and dead/empty board counts")
+    p_live = sub.add_parser("liveness", help="Check the best open listings are still open; expire closed ones")
+    p_live.add_argument("--limit", type=int, default=25)
+    sub.add_parser("calibrate", help="Does the fit band predict what you act on?")
+    p_cov = sub.add_parser("coverage-check", help="Why would this listing be kept or dropped?")
+    p_cov.add_argument("--title", required=True)
+    p_cov.add_argument("--company", default="Example Co")
+    p_cov.add_argument("--url", default="")
+    p_cov.add_argument("--location", default="")
+    p_cov.add_argument("--remote-type", default="")
+    p_cov.add_argument("--description", default="", help="JD text, or @path/to/file.txt")
+    p_dc = sub.add_parser("discover-companies", help="Promote employers with A/B rows to curated boards")
+    p_dc.add_argument("--write", action="store_true", help="Append found boards to job_scraper/boards.json")
+    sub.add_parser("follow-ups", help="Applications waiting 7+ / 14+ days for a reply")
+    sub.add_parser("title-suggestions", help="Common titles the filter keeps rejecting")
     p_apply = sub.add_parser(
         "apply-assist",
         help="Build review-only apply packet (open URL + draft); never auto-submits",
@@ -198,6 +223,75 @@ def main(argv: list[str] | None = None) -> int:
                 default=str,
             )
         )
+        return 0
+    if args.cmd == "rescreen":
+        from agent.quality.rescreen import rescreen
+
+        print(json.dumps(rescreen(store, apply=bool(args.apply), include_non_jobs=bool(args.all_types)), indent=2, ensure_ascii=False))
+        return 0
+    if args.cmd == "filter-audit":
+        from agent.quality.screening import audit_path
+
+        path = audit_path()
+        if not path.is_file():
+            print(json.dumps({"ok": False, "error": "no audit yet — run a jobs cycle first", "path": str(path)}))
+            return 1
+        print(path.read_text(encoding="utf-8"))
+        return 0
+    if args.cmd in (
+        "registry-sweep",
+        "registry-status",
+        "liveness",
+        "calibrate",
+        "coverage-check",
+        "discover-companies",
+        "follow-ups",
+        "title-suggestions",
+    ):
+        from agent.quality import learn
+
+        out: Any
+        if args.cmd == "registry-sweep":
+            from agent.discovery.jobs.ingest import _gate_and_upsert, _quality_config, _registry_sweep
+
+            cfg = _quality_config("registry_sweep")
+            if args.boards:
+                cfg["boards_per_cycle"] = args.boards
+            reg = _registry_sweep(cfg)
+            out = {"meta": reg["meta"], "hits": len(reg["jobs"])}
+            if args.ingest and reg["jobs"]:
+                _jobs, gated, res = _gate_and_upsert(store, reg["jobs"], history_summary="registry sweep (cli)")
+                out.update(kept=len(gated.kept), dropped=len(gated.dropped), **res)
+            else:
+                out["sample"] = [f"{h['company']} | {h['title']} | {h['location']}" for h in reg["jobs"][:15]]
+        elif args.cmd == "registry-status":
+            out = learn.registry_status()
+        elif args.cmd == "liveness":
+            from agent.quality.liveness_job import run_liveness
+
+            out = run_liveness(store, per_cycle=args.limit, recheck_days=0)
+        elif args.cmd == "calibrate":
+            out = learn.calibrate(store)
+        elif args.cmd == "coverage-check":
+            desc = args.description
+            if desc.startswith("@"):
+                desc = Path(desc[1:]).read_text(encoding="utf-8")
+            out = learn.coverage_check(
+                store,
+                title=args.title,
+                company=args.company,
+                url=args.url,
+                location=args.location,
+                description=desc,
+                remote_type=args.remote_type,
+            )
+        elif args.cmd == "discover-companies":
+            out = learn.discover_companies(store, write=bool(args.write))
+        elif args.cmd == "follow-ups":
+            out = learn.follow_ups(store)
+        else:
+            out = learn.title_suggestions()
+        print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
         return 0
     if args.cmd == "expire-stale":
         print(json.dumps(store.expire_stale_opportunities(), indent=2))

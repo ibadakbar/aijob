@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from agent.discovery.jobs.query_packs import QueryPack
+from job_scraper.engine.markets import country_code
 from agent.profile.loader import get_active_profile
 from agent.profile.schema import (
     MOBILITY_LOCAL_ONLY,
@@ -13,33 +14,6 @@ from agent.profile.schema import (
     UserProfile,
 )
 
-# Rough ISO map for freehire --country
-_MARKET_ISO: dict[str, str] = {
-    "germany": "de",
-    "netherlands": "nl",
-    "united kingdom": "gb",
-    "uk": "gb",
-    "ireland": "ie",
-    "united states": "us",
-    "usa": "us",
-    "canada": "ca",
-    "australia": "au",
-    "new zealand": "nz",
-    "sweden": "se",
-    "denmark": "dk",
-    "finland": "fi",
-    "norway": "no",
-    "belgium": "be",
-    "switzerland": "ch",
-    "czechia": "cz",
-    "czech republic": "cz",
-    "uae": "ae",
-    "united arab emirates": "ae",
-    "saudi arabia": "sa",
-    "qatar": "qa",
-    "pakistan": "pk",
-    "singapore": "sg",
-}
 
 
 def _country_csv(profile: UserProfile) -> str:
@@ -48,7 +22,7 @@ def _country_csv(profile: UserProfile) -> str:
         key = str(m).strip().casefold()
         if "worldwide" in key or "remote" == key:
             continue
-        code = _MARKET_ISO.get(key)
+        code = country_code(key)
         if code and code not in codes:
             codes.append(code)
     return ",".join(codes) if codes else ""
