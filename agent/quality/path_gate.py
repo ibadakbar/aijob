@@ -102,10 +102,10 @@ def _authorized_in(profile: UserProfile | None = None) -> list[str]:
         if prof is None:
             return []
         auth = list(getattr(prof, "authorized_in", None) or [])
-        if auth:
-            return auth
-        home = detect_country(getattr(prof, "location", "") or "")
-        return [home] if home else []
+        home = prof.home_iso() if hasattr(prof, "home_iso") else detect_country(getattr(prof, "location", "") or "")
+        if home and home not in {country_code(a) or str(a).upper() for a in auth}:
+            auth.append(home)
+        return auth
     except Exception:  # noqa: BLE001
         return []
 
@@ -164,41 +164,59 @@ def _eligibility_check(rec: OpportunityRecord, profile: UserProfile | None = Non
     return ""
 
 
+def _modes(profile: UserProfile | None, attr: str, default: list[str]) -> set[str]:
+    vals = getattr(profile, attr, None) if profile is not None else None
+    return {str(v).lower() for v in (default if vals is None else vals)}
+
+
 def _remote_or_visa_gate(
     rec: OpportunityRecord, profile: UserProfile | None = None
 ) -> tuple[bool, str, Optional[str]]:
-    """Core rule: remote (international hire) or visa/relocation; home country any mode.
+    """Keep by the user's choices in My Agent Setup.
 
-    Path A = remote-international, B = onsite/hybrid with visa or relocation,
-    PK / HOME = the user's own country (any mode), C = remote with no geo-lock
-    found but no explicit worldwide wording yet (rechecked against the job page).
+    In the user's current country: the work modes they picked (onsite / hybrid / remote),
+    no visa needed -> path PK (Pakistan) or HOME.
+    Abroad: remote jobs open to the user's country / worldwide when they picked "remote"
+    (Path A, or C while unverified), onsite / hybrid only with visa sponsorship or
+    relocation when they picked "visa" (Path B).
     """
+    home_modes = _modes(profile, "home_modes", ["remote", "hybrid", "onsite"])
+    abroad = _modes(profile, "abroad_modes", ["remote", "visa"])
+    wp = _workplace(rec)
+
+    rec_iso = _rec_iso(rec)
+    if rec_iso and rec_iso in _home_isos(profile):
+        if wp != "unknown" and wp not in home_modes:
+            return False, f"home_country_{wp}_not_wanted", None
+        rec.path = "PK" if rec_iso == "PK" else "HOME"
+        return True, f"home country — {wp if wp != 'unknown' else 'any'} mode wanted", rec.path
+
     elig_drop = _eligibility_check(rec, profile)
     if elig_drop:
         return False, elig_drop, None
 
-    rec_iso = _rec_iso(rec)
-    if rec_iso and rec_iso in _home_isos(profile):
-        rec.path = "PK" if rec_iso == "PK" else "HOME"
-        return True, "home country — any workplace mode allowed", rec.path
-
     job = _to_normalized(rec)
     path, reason = path_ab_verdict(job)
-    if path:
+    if path == "PK":
+        # Pakistan-local listing, but the user does not live in Pakistan
+        return False, "local_to_pakistan_not_home_country", None
+    if path == "A":
+        if "remote" not in abroad:
+            return False, "remote_abroad_not_wanted", None
         rec.path = path
-        if path == "A":
-            rec.international_eligibility = rec.international_eligibility or "remote-international"
+        rec.international_eligibility = rec.international_eligibility or "remote-international"
         return True, reason, path
-    # Relaxed keep ("C" = maybe): no geo-lock found, just no explicit visa /
-    # worldwide wording. Real fake-remote / US-only rows are still dropped.
-    if "fake-remote" not in reason and "outside targets" not in reason:
-        wp = _workplace(rec)
-        if reason.startswith("remote without sponsorship"):
-            rec.path = "C"
-            return True, f"relaxed_keep:{reason}", "C"
-        # Onsite / hybrid is never relaxed: it needs visa sponsorship or
-        # relocation (Path B), or the home country (any mode).
-        if wp == "unknown" and "remote" in f"{rec.role_or_title} {rec.location}".casefold():
+    if path == "B":
+        if "visa" not in abroad:
+            return False, "onsite_abroad_not_wanted", None
+        rec.path = path
+        return True, reason, path
+    # Relaxed keep ("C" = maybe): remote with no geo-lock found, just no explicit
+    # visa / worldwide wording yet (rechecked against the job page later).
+    if "remote" in abroad and "fake-remote" not in reason and "outside targets" not in reason:
+        if reason.startswith("remote without sponsorship") or (
+            wp == "unknown" and "remote" in f"{rec.role_or_title} {rec.location}".casefold()
+        ):
             rec.path = "C"
             return True, f"relaxed_keep:{reason}", "C"
     return False, reason, None
@@ -227,7 +245,7 @@ def _profile_gate(
                 continue
             return False, f"exclude_market:{ex}", None
 
-    if mobility == MOBILITY_LOCAL_ONLY:
+    if mobility == MOBILITY_LOCAL_ONLY and not getattr(profile, "home_country", ""):
         if not profile.allows_workplace(workplace):
             return False, f"workplace_{workplace}_not_in_profile_modes", None
         loc = (profile.location or "").casefold()

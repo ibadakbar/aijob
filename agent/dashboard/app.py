@@ -17,11 +17,37 @@ if str(ROOT) not in sys.path:
 
 import importlib
 
-# Drop cached agent.* so Streamlit soft-reruns pick up new symbols from disk.
-for _mod_name in list(sys.modules):
-    if _mod_name == "agent" or _mod_name.startswith("agent."):
-        del sys.modules[_mod_name]
-importlib.invalidate_caches()
+import threading as _threading
+
+
+def _agent_src_mtime() -> float:
+    try:
+        return max(p.stat().st_mtime for p in (ROOT / "agent").rglob("*.py"))
+    except (OSError, ValueError):
+        return 0.0
+
+
+# Drop cached agent.* so soft-reruns pick up edited code (local dev) — but ONLY when
+# the source changed on disk. Purging on every rerun races with background threads
+# (cloud hunt, Supabase backup timer, other users' sessions) that import the same
+# modules, which raises importlib _DeadlockError. On Streamlit Cloud the code never
+# changes without a full restart, so this never purges there.
+_reload_lock = getattr(sys, "_ujfa_reload_lock", None)
+if _reload_lock is None:
+    _reload_lock = _threading.Lock()
+    sys._ujfa_reload_lock = _reload_lock  # type: ignore[attr-defined]
+with _reload_lock:
+    _mtime = _agent_src_mtime()
+    _seen = getattr(sys, "_ujfa_agent_mtime", None)
+    _busy = [t for t in _threading.enumerate()
+             if t.name.startswith("hunt-") or isinstance(t, _threading.Timer)]
+    if _seen is not None and _mtime > _seen and not _busy:
+        for _mod_name in list(sys.modules):
+            if _mod_name == "agent" or _mod_name.startswith("agent."):
+                del sys.modules[_mod_name]
+        importlib.invalidate_caches()
+    if _seen is None or not _busy:
+        sys._ujfa_agent_mtime = _mtime  # type: ignore[attr-defined]
 
 from agent.dashboard.listing_filters import render_listing_filters  # noqa: E402
 from agent.apply_assist import (  # noqa: E402
@@ -44,6 +70,13 @@ from agent.scheduler.runner import (  # noqa: E402
 from agent.profile.loader import get_profile  # noqa: E402
 from agent.storage.excel_store import ExcelStore  # noqa: E402
 from agent.dashboard import setup_ui  # noqa: E402
+# Pre-load what background threads (cloud hunt, Supabase backup) import lazily, so a
+# thread never does a first-time import in parallel with a page rerun.
+import agent.dashboard.discover  # noqa: E402,F401
+import agent.quality  # noqa: E402,F401
+import agent.storage.supabase_sync  # noqa: E402,F401
+import agent.profile.match  # noqa: E402,F401
+import agent.profile.normalize  # noqa: E402,F401
 from agent.dashboard.session_workspace import (  # noqa: E402
     get_session_slug,
     session_store,

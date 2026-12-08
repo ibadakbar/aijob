@@ -17,6 +17,19 @@ VALID_MOBILITY = {
 }
 
 
+def _iso(value: str) -> str:
+    """'Pakistan' / 'pk' / 'PK' -> 'PK'; unknown -> ''."""
+    v = (value or "").strip()
+    if not v:
+        return ""
+    try:
+        from job_scraper.engine.markets import country_code
+
+        return country_code(v) or ""
+    except Exception:  # noqa: BLE001
+        return v.upper() if len(v) == 2 else ""
+
+
 @dataclass
 class UserProfile:
     """Universal job-seeker profile (any profession)."""
@@ -48,6 +61,13 @@ class UserProfile:
     mobility: str = MOBILITY_FLEXIBLE
     require_visa_sponsorship: bool = False
     allow_relocation: bool = True
+
+    # Where the user lives and what they want there vs abroad (My Agent Setup)
+    home_country: str = ""  # ISO-2 (e.g. "PK"); empty = taken from location
+    home_modes: list[str] = field(default_factory=lambda: ["remote", "hybrid", "onsite"])
+    # "remote" = remote jobs abroad open to the user's country / worldwide
+    # "visa"   = onsite / hybrid abroad only with visa sponsorship or relocation
+    abroad_modes: list[str] = field(default_factory=lambda: ["remote", "visa"])
 
     documents: list[str] = field(default_factory=list)  # relative paths under uploads/
 
@@ -85,6 +105,8 @@ class UserProfile:
             "title_exclude",
             "employment_types",
             "languages",
+            "home_modes",
+            "abroad_modes",
         ):
             if key in raw and isinstance(raw[key], str):
                 raw[key] = [x.strip() for x in raw[key].split(",") if x.strip()]
@@ -97,6 +119,16 @@ class UserProfile:
         modes = [str(m).lower().strip() for m in (raw.get("work_modes") or ["remote"])]
         modes = [m for m in modes if m in ("remote", "hybrid", "onsite")] or ["remote"]
         raw["work_modes"] = modes
+        if "home_modes" in raw:
+            raw["home_modes"] = [
+                m for m in (str(x).lower().strip() for x in raw["home_modes"]) if m in ("remote", "hybrid", "onsite")
+            ]
+        if "abroad_modes" in raw:
+            raw["abroad_modes"] = [
+                m for m in (str(x).lower().strip() for x in raw["abroad_modes"]) if m in ("remote", "visa")
+            ]
+        if "home_country" in raw:
+            raw["home_country"] = _iso(str(raw.get("home_country") or ""))
         try:
             from agent.profile.seniority import normalize_levels
 
@@ -132,6 +164,17 @@ class UserProfile:
 
     def match_keywords(self) -> list[str]:
         return [t.casefold() for t in self.search_terms()]
+
+    def home_iso(self) -> str:
+        """ISO-2 of the user's current country: the dropdown, else read from location."""
+        if self.home_country:
+            return self.home_country
+        try:
+            from job_scraper.engine.normalize import detect_country
+
+            return detect_country(self.location or "") or ""
+        except Exception:  # noqa: BLE001
+            return ""
 
     def allows_workplace(self, workplace: str) -> bool:
         w = (workplace or "").strip().lower()

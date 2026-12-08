@@ -273,6 +273,27 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
             )
         )
 
+    # The user's current country: every work mode they picked there (onsite / hybrid / remote)
+    home_iso = profile.home_iso() if hasattr(profile, "home_iso") else ""
+    home_modes = {m.lower() for m in (getattr(profile, "home_modes", None) or [])}
+    if home_iso and home_modes:
+        home_extra = {k: v for k, v in base_extra.items() if k not in ("remote", "country", "region")}
+        home_extra.update({"country": home_iso.lower(), "limit": 20})
+        if home_modes == {"remote"}:
+            home_extra["remote"] = "remote"
+        packs.insert(
+            1,
+            QueryPack(
+                id="profile_home_country",
+                label=f"My country ({home_iso}) — {', '.join(sorted(home_modes))}",
+                approach="market",
+                freehire_q=looking[:200],
+                freehire_extra=home_extra,
+                jobspy_query=_with_level(looking),
+                notes="Home country, modes from My Agent Setup",
+            ),
+        )
+
     # Emergency wideners (still profile terms)
     packs.append(
         QueryPack(

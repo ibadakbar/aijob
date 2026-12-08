@@ -194,11 +194,13 @@ def technologies(rec: Any) -> set[str]:
 
 
 def eligibility(rec: Any) -> str:
-    """Why the row is allowed: remote, visa/relocation, or Pakistan (any mode)."""
+    """Why the row is allowed: remote, visa/relocation, or the user's own country."""
     path = str(getattr(rec, "path", "") or "").strip().upper()
     mode = work_mode(rec)
     if path == "PK":
         return "Pakistan (any mode)"
+    if path == "HOME":
+        return "My country (any mode)"
     visa = str(getattr(rec, "visa_sponsorship", "") or "").strip().lower() in ("yes", "true", "1")
     reloc = str(getattr(rec, "relocation_support", "") or "").strip().lower() in ("yes", "true", "1")
     if path == "B" or (mode in ("onsite", "hybrid") and (visa or reloc)):

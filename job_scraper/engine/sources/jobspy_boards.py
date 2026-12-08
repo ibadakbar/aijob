@@ -229,7 +229,8 @@ class JobSpyBoardsSource(SourceAdapter):
             )
 
         if profile_mode:
-            ww_countries = worldwide_countries or PROFILE_INDEED_COUNTRIES
+            # [] = no per-country Indeed sweep (e.g. a home-country search on LinkedIn only)
+            ww_countries = PROFILE_INDEED_COUNTRIES if worldwide_countries is None else worldwide_countries
             if not queries:
                 return FetchResult(
                     jobs=[],

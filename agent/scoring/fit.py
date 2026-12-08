@@ -110,7 +110,7 @@ def fit_score(rec: OpportunityRecord, prof: Any = None) -> Fit:
     # 3. Can the candidate actually take it? (path from the gate)
     path = (rec.path or "").upper()
     visa = (rec.visa_sponsorship or "").lower() in ("yes", "true", "1")
-    elig_s = {"A": 0.95, "B": 0.95, "PK": 0.85, "C": 0.5}.get(path, 0.35)
+    elig_s = {"A": 0.95, "B": 0.95, "PK": 0.85, "HOME": 0.85, "C": 0.5}.get(path, 0.35)
     if path == "A" and visa:
         elig_s = 1.0
 

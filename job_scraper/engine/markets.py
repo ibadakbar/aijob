@@ -163,6 +163,22 @@ NON_TARGET_COUNTRIES: dict[str, tuple[str, ...]] = {
     "IS": ("iceland", "reykjavik"),
     "OM": ("oman", "muscat"),
     "JO": ("jordan", "amman"),
+    "PE": ("peru", "lima"),
+    "EC": ("ecuador", "quito", "guayaquil"),
+    "UY": ("uruguay", "montevideo"),
+    "VE": ("venezuela", "caracas"),
+    "CR": ("costa rica", "san josé, costa rica"),
+    "PA": ("panama", "panama city"),
+    "MA": ("morocco", "casablanca", "rabat"),
+    "TN": ("tunisia", "tunis"),
+    "DZ": ("algeria", "algiers"),
+    "GH": ("ghana", "accra"),
+    "ET": ("ethiopia", "addis ababa"),
+    "NP": ("nepal", "kathmandu"),
+    "LB": ("lebanon", "beirut"),
+    "IQ": ("iraq", "baghdad", "erbil"),
+    "UZ": ("uzbekistan", "tashkent"),
+    "KZ": ("kazakhstan", "almaty", "astana"),
 }
 
 # Home-market exception: every workplace mode (onsite / hybrid / remote) is
@@ -185,7 +201,10 @@ NON_TARGET_NAMES: dict[str, str] = {
     "KE": "Kenya", "EG": "Egypt", "TR": "Turkey", "IL": "Israel", "RO": "Romania",
     "UA": "Ukraine", "HU": "Hungary", "GR": "Greece", "LV": "Latvia", "LT": "Lithuania",
     "RS": "Serbia", "BG": "Bulgaria", "HR": "Croatia", "SK": "Slovakia", "SI": "Slovenia",
-    "IS": "Iceland", "OM": "Oman", "JO": "Jordan",
+    "IS": "Iceland", "OM": "Oman", "JO": "Jordan", "PE": "Peru", "EC": "Ecuador",
+    "UY": "Uruguay", "VE": "Venezuela", "CR": "Costa Rica", "PA": "Panama", "MA": "Morocco",
+    "TN": "Tunisia", "DZ": "Algeria", "GH": "Ghana", "ET": "Ethiopia", "NP": "Nepal",
+    "LB": "Lebanon", "IQ": "Iraq", "UZ": "Uzbekistan", "KZ": "Kazakhstan",
 }
 
 # ---------------------------------------------------------------- derived views
@@ -273,3 +292,36 @@ def is_target(code_or_name: str) -> bool:
 
 def iso_csv(codes: tuple[str, ...] | list[str] | None = None) -> str:
     return ",".join(codes or TARGET_ISO)
+
+
+# ---------------------------------------------------------------- home country (profile)
+
+# Indeed / JobSpy names that differ from the display name
+_INDEED_ALIASES = {"CZ": "czech republic", "KR": "south korea", "HK": "hong kong", "GB": "uk", "US": "usa",
+                   "AE": "united arab emirates"}
+
+
+def all_country_choices() -> list[tuple[str, str]]:
+    """(display name, ISO) for every country the agent can recognise, sorted by name."""
+    out = {m.iso: m.name for m in SUPPORTED_COUNTRIES}
+    out.update({k: v for k, v in NON_TARGET_NAMES.items() if k not in out})
+    return sorted(((name, iso) for iso, name in out.items()), key=lambda x: x[0])
+
+
+def indeed_country(iso: str) -> Optional[str]:
+    """JobSpy/Indeed country name for an ISO code, or None when Indeed has no site there."""
+    code = (iso or "").strip().upper()
+    if not code:
+        return None
+    if code in _BY_ISO and _BY_ISO[code].indeed:
+        return _BY_ISO[code].indeed
+    name = _INDEED_ALIASES.get(code) or NON_TARGET_NAMES.get(code, "").casefold()
+    if not name:
+        return None
+    try:
+        from jobspy.model import Country
+
+        ok = {part.strip() for c in Country for part in str(c.value).split(",")}
+        return name if name in ok else None
+    except Exception:  # noqa: BLE001 — jobspy not installed: let the caller try anyway
+        return name

@@ -401,35 +401,43 @@ def render_my_agent_setup() -> None:
             "Senior / Lead / Manager / Director titles dropped."
         )
 
-        st.markdown("**Work mode & markets**")
-        modes = st.multiselect(
-            "Work modes",
-            ["remote", "hybrid", "onsite"],
-            default=[m for m in p.work_modes if m in ("remote", "hybrid", "onsite")] or ["remote"],
+        st.markdown("**Where you live & what kind of jobs you want**")
+        from job_scraper.engine.markets import all_country_choices
+
+        _countries = all_country_choices()
+        _names = ["— choose your country —"] + [n for n, _iso in _countries]
+        _iso_by_name = {n: iso for n, iso in _countries}
+        _cur_iso = p.home_iso()
+        _cur_name = next((n for n, iso in _countries if iso == _cur_iso), _names[0])
+        country_pick = st.selectbox(
+            "Current country (where you live now)",
+            _names,
+            index=_names.index(_cur_name),
+            help="All listings in this country are searched — onsite, hybrid and remote, as you pick below.",
         )
-        mobility = st.selectbox(
-            "Mobility",
-            [MOBILITY_FLEXIBLE, MOBILITY_REMOTE_INTERNATIONAL, MOBILITY_LOCAL_ONLY],
-            index=[
-                MOBILITY_FLEXIBLE,
-                MOBILITY_REMOTE_INTERNATIONAL,
-                MOBILITY_LOCAL_ONLY,
-            ].index(
-                p.mobility
-                if p.mobility
-                in (MOBILITY_FLEXIBLE, MOBILITY_REMOTE_INTERNATIONAL, MOBILITY_LOCAL_ONLY)
-                else MOBILITY_FLEXIBLE
-            ),
+        _mode_labels = {"onsite": "Onsite (in the office)", "hybrid": "Hybrid", "remote": "Remote"}
+        home_modes_pick = st.multiselect(
+            "Jobs in my current country — which work modes?",
+            options=list(_mode_labels),
+            default=[m for m in p.home_modes if m in _mode_labels],
+            format_func=lambda m: _mode_labels[m],
+            help="Some jobs can only be done in person — keep Onsite if you want those. Empty = none in my country.",
         )
-        visa = st.checkbox(
-            "Require visa sponsorship / remote-international language",
-            p.require_visa_sponsorship,
-            help="ON often yields near-zero. Leave OFF for flexible search.",
+        _abroad_labels = {
+            "remote": "Remote jobs abroad / worldwide (that hire from my country)",
+            "visa": "Onsite or hybrid abroad — only with visa sponsorship or relocation",
+        }
+        abroad_pick = st.multiselect(
+            "Jobs outside my country — what do you want?",
+            options=list(_abroad_labels),
+            default=[m for m in p.abroad_modes if m in _abroad_labels],
+            format_func=lambda m: _abroad_labels[m],
+            help="Leave empty to search only in your current country.",
         )
-        if visa:
-            st.warning("Visa filter ON — most listings without sponsorship wording will drop.")
-        reloc = st.checkbox("Open to relocation", p.allow_relocation)
-        markets = st.text_area("Target markets", ", ".join(p.markets), height=70)
+        markets = st.text_area(
+            "Preferred countries abroad (optional)", ", ".join(p.markets), height=70,
+            help="Used for remote / visa searches outside your country. Empty = worldwide.",
+        )
         exclude = st.text_input(
             "Exclude markets",
             ", ".join(p.exclude_markets) or "India",
@@ -460,10 +468,19 @@ def render_my_agent_setup() -> None:
         p.experience_levels = normalize_levels(
             [_label_to_id[x] for x in (exp_labels or []) if x in _label_to_id]
         )
-        p.work_modes = modes or ["remote"]
-        p.mobility = mobility
-        p.require_visa_sponsorship = bool(visa)
-        p.allow_relocation = bool(reloc)
+        p.home_country = _iso_by_name.get(country_pick, "")
+        p.home_modes = list(home_modes_pick)
+        p.abroad_modes = list(abroad_pick)
+        # Older fields kept in step for code that still reads them
+        _all_modes = set(home_modes_pick)
+        if "remote" in abroad_pick:
+            _all_modes.add("remote")
+        if "visa" in abroad_pick:
+            _all_modes.update({"onsite", "hybrid"})
+        p.work_modes = [m for m in ("remote", "hybrid", "onsite") if m in _all_modes] or ["remote"]
+        p.mobility = MOBILITY_FLEXIBLE
+        p.require_visa_sponsorship = "visa" in abroad_pick
+        p.allow_relocation = "visa" in abroad_pick
         p.markets = _split_list(markets)
         p.exclude_markets = _split_list(exclude) or ["India"]
 
@@ -558,7 +575,12 @@ def render_my_agent_setup() -> None:
         st.info(
             f"Looking for: **{p.looking_for or ', '.join(p.target_titles[:3])}** · "
             f"Level: **{level_txt}** · "
-            f"Modes: {', '.join(p.work_modes)} · Markets: {', '.join(p.markets[:5]) or '—'}"
+            + (
+                f"Home ({p.home_country}): {', '.join(p.home_modes) or 'none'} · "
+                if p.home_country else ""
+            )
+            + f"Abroad: {', '.join(p.abroad_modes) or 'none'} · "
+            f"Markets: {', '.join(p.markets[:5]) or '—'}"
         )
     else:
         st.warning("Upload a CV (or fill Looking-for / titles), then **Start**.")

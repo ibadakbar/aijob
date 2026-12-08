@@ -101,7 +101,7 @@ def _judge(row: OpportunityRecord, post: Posting, home_isos: set[str]) -> tuple[
         if not keep:
             return "expire", {"Status": "expired", "Notes": f"[recheck {why[:150]}]"}, why.split(":")[0]
         rec.path = path or "C"
-        reason = "upgraded" if rec.path in ("A", "B", "PK") else "still_maybe"
+        reason = "upgraded" if rec.path in ("A", "B", "PK", "HOME") else "still_maybe"
         add_note(rec, f"recheck {datetime.now():%Y-%m-%d}: {reason} via {post.via}")
 
     score_opportunity(rec)

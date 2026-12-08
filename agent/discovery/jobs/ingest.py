@@ -233,14 +233,18 @@ def _jobspy_profile_search(
     sites: str = "indeed,linkedin",
     countries: str = "USA,UK,Canada,Germany,UAE,Australia",
     remote: bool = True,
+    location: str = "Remote",
+    country_indeed: str = "USA",
+    pakistan: bool = False,
+    tag: str = "jobspy_profile",
 ) -> list[dict[str, Any]]:
     """JobSpy Indeed/LinkedIn with Looking-for queries — any profession (Job-API style)."""
     qs = [q.strip() for q in queries if q and str(q).strip()][:5]
     if not qs:
         return []
-    out_path = _ws_tmp("agent_jobspy_profile.json")
+    out_path = _ws_tmp(f"agent_{tag}.json")
     scrape_start(
-        "jobspy_profile",
+        tag,
         query=" | ".join(qs)[:180],
         url="tools/jobspy_search.py",
         note=f"sites={sites} timeout={timeout}s",
@@ -252,6 +256,11 @@ def _jobspy_profile_search(
         sites,
         "--countries",
         countries,
+        "--location",
+        location,
+        "--country-indeed",
+        country_indeed,
+        "--pakistan" if pakistan else "--no-pakistan",
         "--limit",
         str(limit),
         "--hours-old",
@@ -271,10 +280,10 @@ def _jobspy_profile_search(
         cmd.append("--no-remote")
     try:
         rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
-        scrape_done("jobspy_profile", hits=len(rows), samples=rows)
+        scrape_done(tag, hits=len(rows), samples=rows)
         return rows
     except Exception as exc:  # noqa: BLE001
-        scrape_done("jobspy_profile", error=str(exc))
+        scrape_done(tag, error=str(exc))
         raise
 
 
@@ -737,7 +746,8 @@ def run_job_discovery(
             jobspy_queries.append(q)
     if not jobspy_queries and (profile.looking_for or "").strip():
         jobspy_queries = [(profile.looking_for or "").strip()[:200]]
-    if jobspy_queries:
+    abroad_modes = {m.lower() for m in (getattr(profile, "abroad_modes", None) or [])}
+    if jobspy_queries and abroad_modes:
         strategies_run.append("jobspy_profile")
         try:
             # Hours from since like "3d" → 72h (fallback 14d)
@@ -772,6 +782,52 @@ def run_job_discovery(
             log.warning("jobspy_profile failed: %s", exc)
             strategy_results["jobspy_profile"] = {"ok": False, "error": str(exc)}
             store.record_source_run("jobspy_profile", success=False, error=str(exc))
+
+    # --- Strategy 1b2: the user's current country, every work mode they picked ---
+    home_iso = profile.home_iso() if hasattr(profile, "home_iso") else ""
+    home_modes = {m.lower() for m in (getattr(profile, "home_modes", None) or [])}
+    if home_iso and home_modes and jobspy_queries:
+        from job_scraper.engine.markets import country_name, indeed_country
+        from job_scraper.engine.normalize import detect_country
+
+        indeed_name = indeed_country(home_iso)
+        home_name = country_name(home_iso)
+        loc = (profile.location or "").strip()
+        where = loc if loc and detect_country(loc) == home_iso else home_name
+        strategies_run.append("jobspy_home")
+        try:
+            home_jobs = _jobspy_profile_search(
+                queries=jobspy_queries,
+                limit=max(limit, 40),
+                timeout=jobspy_timeout,
+                sites="indeed,linkedin" if indeed_name else "linkedin",
+                countries=indeed_name or "none",
+                country_indeed=indeed_name or "USA",
+                location=where,
+                remote=home_modes == {"remote"},
+                tag="jobspy_home",
+            )
+            for j in home_jobs:
+                j.setdefault("source", "jobspy_home")
+                j["approach"] = "jobspy_home"
+                j.setdefault("country", home_name)
+            all_jobs.extend(home_jobs)
+            strategy_results["jobspy_home"] = {
+                "ok": True, "hits": len(home_jobs), "country": home_name, "location": where,
+                "modes": sorted(home_modes),
+            }
+            store.record_search_query(
+                query_id="jobspy_home",
+                engine="jobspy",
+                query_text=f"{' | '.join(jobspy_queries)[:160]} @ {where}",
+                hits=len(home_jobs),
+                new_hits=0,
+                notes=f"home country {home_name}, modes {','.join(sorted(home_modes))}",
+            )
+            note(f"Home country ({home_name}) → {len(home_jobs)} hits")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("jobspy_home failed: %s", exc)
+            strategy_results["jobspy_home"] = {"ok": False, "error": str(exc)}
 
     # --- Strategy 1c: Google dorks (site: LinkedIn / Indeed / ATS) — any profession ---
     if google_dork:

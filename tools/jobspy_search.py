@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Indeed country hosts to sweep (comma list)",
     )
     parser.add_argument(
+        "--country-indeed",
+        default="USA",
+        help="Indeed country for the multi-site pass (home-country search sets this)",
+    )
+    parser.add_argument(
         "--pakistan",
         action="store_true",
         default=True,
@@ -71,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     from job_scraper.engine.sources.jobspy_boards import JobSpyBoardsSource
 
     sites = [s.strip() for s in args.sites.split(",") if s.strip()]
-    countries = [c.strip() for c in args.countries.split(",") if c.strip()]
+    countries = [c.strip() for c in args.countries.split(",") if c.strip() and c.strip().lower() != "none"]
     queries = [q.strip() for q in (args.queries or []) if q and q.strip()]
     if not queries:
         print(json.dumps({"error": "no queries", "code": "NO_QUERY"}), file=sys.stderr)
@@ -83,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         queries=queries,
         location=args.location,
         is_remote=bool(args.remote),
+        country_indeed=args.country_indeed,
         hours_old=int(args.hours_old),
         results_wanted=int(args.results_wanted),
         role_filter=bool(args.role_filter),
