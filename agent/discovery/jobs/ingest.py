@@ -853,7 +853,6 @@ def run_job_discovery(
     # AI suggests queries + filters real search hits; never invents URLs.
     try:
         from agent.discovery.jobs.ai_listings import ai_enabled, run_ai_listing_assist
-        from agent.profile.loader import get_active_profile
 
         if ai_enabled():
             strategies_run.append("ai_listings")
