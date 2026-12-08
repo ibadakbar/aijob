@@ -78,6 +78,10 @@ def extract_published_emails(text: str) -> list[str]:
         # RFC 2606 / reserved names often used in docs — keep .test for fixtures
         if domain.endswith(".invalid") or domain.endswith(".localhost"):
             continue
+        from job_scraper.engine.email_quality import is_junk_email
+
+        if is_junk_email(email):
+            continue
         if email not in found:
             found.append(email)
     return found

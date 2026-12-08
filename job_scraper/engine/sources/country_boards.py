@@ -15,6 +15,7 @@ anyway, so fetching its detail page is wasted traffic.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.request
 from typing import Any, Iterable, Optional
@@ -386,3 +387,86 @@ class NoFluffJobsSource(SourceAdapter):
                     return FetchResult(jobs=jobs, errors=errors, meta={})
                 time.sleep(0.15)
         return FetchResult(jobs=jobs, errors=errors, meta={})
+
+
+# --------------------------------------------------------------------------
+# Relocate.me (jobs that come with relocation)
+# --------------------------------------------------------------------------
+
+_RELOC_HREF = re.compile(r'href="(/[a-z-]+/[a-z-]+/[a-z0-9-]+/([a-z0-9-]+)-(\d+))"')
+
+
+class RelocateMeSource(SourceAdapter):
+    meta = SourceMeta(
+        name="relocate.me",
+        official_api=False,
+        notes="relocate.me listing pages + job pages (JSON-LD); robots.txt allows job pages, not /api/",
+    )
+
+    def fetch(self, *, pages: int = 4, max_jobs: int = 30, role_filter: bool = True, **_: Any) -> FetchResult:
+        from ..jd_fetch import _get, _job_postings
+
+        jobs: list[NormalizedJob] = []
+        errors: list[str] = []
+        seen: set[str] = set()
+        links: list[tuple[str, str, str]] = []
+        for page in range(1, max(1, pages) + 1):
+            url = "https://relocate.me/international-jobs" + (f"?page={page}" if page > 1 else "")
+            status, html = _get(url, 25)
+            if status != 200 or not html:
+                errors.append(f"relocate.me/page{page}: http {status}")
+                break
+            found = 0
+            for path, slug, jid in _RELOC_HREF.findall(html):
+                if jid in seen or path.startswith("/remote/remote/the-global-move"):
+                    continue
+                seen.add(jid)
+                found += 1
+                links.append((path, slug.replace("-", " "), jid))
+            if not found:
+                break
+            time.sleep(0.3)
+
+        for path, slug_title, jid in links:
+            if role_filter and not title_matches_roles(slug_title):
+                continue
+            url = f"https://relocate.me{path}"
+            status, html = _get(url, 25)
+            if status != 200 or not html:
+                errors.append(f"relocate.me/{jid}: http {status}")
+                continue
+            posts = _job_postings(html)
+            if not posts:
+                continue
+            jp = posts[0]
+            title = str(jp.get("title") or slug_title).strip()
+            if role_filter and not title_matches_roles(title):
+                continue
+            org = jp.get("hiringOrganization") or {}
+            loc = jp.get("jobLocation") or {}
+            if isinstance(loc, list):
+                loc = loc[0] if loc else {}
+            addr = (loc.get("address") or {}) if isinstance(loc, dict) else {}
+            country_name = addr.get("addressCountry")
+            if isinstance(country_name, dict):
+                country_name = country_name.get("name")
+            location = ", ".join(str(x) for x in (addr.get("addressLocality"), country_name) if x)
+            desc = strip_html(str(jp.get("description") or ""))
+            remote = "TELECOMMUTE" in str(jp.get("jobLocationType") or "").upper()
+            jobs.append(
+                _job(
+                    title=title,
+                    company=str(org.get("name") or "").strip() if isinstance(org, dict) else "",
+                    url=url,
+                    source="relocate.me",
+                    location=location + (" (Remote)" if remote else ""),
+                    desc=desc,
+                    published=str(jp.get("datePosted") or "")[:10] or None,
+                    job_id=jid,
+                    workplace_hint="remote" if remote else "onsite",
+                )
+            )
+            if len(jobs) >= max_jobs:
+                break
+            time.sleep(0.3)
+        return FetchResult(jobs=jobs, errors=errors, meta={"pages_links": len(links)})

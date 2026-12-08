@@ -61,6 +61,23 @@ def work_mode(rec: Any) -> str:
     return w if w in ("remote", "hybrid", "onsite") else "unknown"
 
 
+_NOT_REMOTE_WORDS = re.compile(r"\bhybrid\b|\bon[\s-]?site\b|\bin[\s-]office\b|\boffice[\s-]based\b", re.I)
+
+
+def is_fully_remote(rec: Any) -> bool:
+    """Remote with no hybrid/onsite hint in title or location.
+
+    Remote mode counts; unknown mode counts only for Path A (verified remote-international).
+    """
+    text = f"{getattr(rec, 'role_or_title', '') or ''} {getattr(rec, 'location', '') or ''}"
+    if _NOT_REMOTE_WORDS.search(text):
+        return False
+    mode = work_mode(rec)
+    if mode == "remote":
+        return True
+    return mode == "unknown" and str(getattr(rec, "path", "") or "").strip().upper() == "A"
+
+
 def contact_kinds(rec: Any) -> set[str]:
     kinds: set[str] = set()
     if str(getattr(rec, "contact_email", "") or "").strip():
@@ -246,6 +263,13 @@ def render_listing_filters(rows: list[Any], *, key_prefix: str) -> tuple[list[An
     """Multi-select filters (empty = everything). Returns (rows, caption)."""
     import streamlit as st
 
+    only_remote = st.toggle(
+        "Fully remote only",
+        key=f"{key_prefix}_f_fully_remote",
+        help="Hide hybrid and onsite listings (also ones whose title or location says hybrid/onsite).",
+    )
+    if only_remote:
+        rows = [r for r in rows if is_fully_remote(r)]
     opts = options(rows)
     picks: dict[str, list[str]] = {}
     with st.expander("More filters: source, remote/onsite, type, country, eligibility, visa, contact, role, technology", expanded=True):
@@ -256,8 +280,11 @@ def render_listing_filters(rows: list[Any], *, key_prefix: str) -> tuple[list[An
         def _clear() -> None:
             for key, _l, _f in FILTERS:
                 st.session_state[f"{key_prefix}_f_{key}"] = []
+            st.session_state[f"{key_prefix}_f_fully_remote"] = False
 
         st.button("Clear filters", key=f"{key_prefix}_f_clear", on_click=_clear)
     out = apply_filters(rows, picks)
     active = [f"{lab}: {', '.join(picks[k])}" for k, lab, _f in FILTERS if picks.get(k)]
+    if only_remote:
+        active.insert(0, "Fully remote only")
     return out, (" · ".join(active) if active else "no extra filters")

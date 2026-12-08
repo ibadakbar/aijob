@@ -50,7 +50,7 @@ DEFAULT_SOURCES = [
 ]
 
 # Country job boards with public JSON APIs (SG, Nordics, PL)
-COUNTRY_SOURCES = ["mycareersfuture", "thehub", "justjoin", "nofluffjobs"]
+COUNTRY_SOURCES = ["mycareersfuture", "thehub", "justjoin", "nofluffjobs", "relocate.me"]
 
 # Board-volume pack (JobSpy / jobdrop / Hiring Cafe + remote-job-hunter boards)
 VOLUME_SOURCES = [

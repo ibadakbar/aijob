@@ -289,6 +289,10 @@ def _clean_email(email: str) -> str:
         return ""
     if domain.endswith((".png", ".jpg", ".gif", ".svg", ".webp", ".css", ".js")):
         return ""
+    from job_scraper.engine.email_quality import is_junk_email
+
+    if is_junk_email(e):
+        return ""  # error-tracker DSN, bounce address, hash-like local part, ...
     return e
 
 
@@ -631,6 +635,7 @@ def run_contact_chain_enrichment(
     only_missing: bool = True,
     workers: int = 6,
     types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter"),
+    linkedin_lookups: int = 8,
 ) -> dict[str, Any]:
     """Enrich Excel rows missing email/phone via public page chain."""
     store = store or ExcelStore()
@@ -661,6 +666,8 @@ def run_contact_chain_enrichment(
             score += 1
         if not has_email:
             score += 2
+        # Best jobs first: a contact on a Strong apply row is worth the most
+        score += {"A": 4, "B": 2}.get((r.grade or "").strip(), 0)
         ranked.append((score, r))
     ranked.sort(key=lambda x: x[0], reverse=True)
     candidates = [r for _s, r in ranked[:limit]]
@@ -689,6 +696,31 @@ def run_contact_chain_enrichment(
             enriched += 1
             changed_rows.append(rec)
 
+    # Hiring person's LinkedIn for the strongest job rows (public search, few per run)
+    li_found = 0
+    li_budget = linkedin_lookups
+    if li_budget > 0:
+        from agent.enrichment.linkedin_people import add_linkedin_person
+        from agent.net_health import breaker
+
+        for rec in candidates:
+            if li_budget <= 0 or not breaker.allow("linkedin_people"):
+                break
+            if (rec.opportunity_type or "").lower() not in ("job", "contract") or rec.linkedin_url:
+                continue
+            if (rec.grade or "") not in ("A", "B"):
+                continue
+            li_budget -= 1
+            try:
+                if add_linkedin_person(rec):
+                    li_found += 1
+                    if rec not in changed_rows:
+                        changed_rows.append(rec)
+                        enriched += 1
+                breaker.ok("linkedin_people")
+            except Exception as exc:  # noqa: BLE001
+                breaker.fail("linkedin_people", exc)
+
     _save_tried(tried)
     upsert: dict[str, Any] = {}
     if changed_rows:
@@ -708,6 +740,7 @@ def run_contact_chain_enrichment(
         "ok": True,
         "candidates": len(candidates),
         "enriched": enriched,
+        "linkedin_found": li_found,
         "upsert": upsert,
         "samples": details[:15],
     }

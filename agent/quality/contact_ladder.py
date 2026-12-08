@@ -366,6 +366,13 @@ def apply_contact_ladder_to_record(rec, contacts=None, founders=None, *, check_m
         founders=founders,
         check_mx=check_mx,
     )
+    from job_scraper.engine.email_quality import is_junk_email
+
+    if verdict.email and is_junk_email(verdict.email):
+        verdict.email = ""
+    if rec.contact_email and is_junk_email(rec.contact_email):
+        rec.contact_email = ""  # never keep a tracker / bounce / placeholder address
+        rec.email_status = "NOT_FOUND"
     if verdict.email:
         rec.contact_email = verdict.email
         rec.email_status = verdict.email_status

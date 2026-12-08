@@ -267,3 +267,23 @@ def attendance_requirement(text: str) -> str:
     if re.search(r"\b(?:no|not|optional|never)\b", before):
         return ""
     return _snippet(text, m.start(), m.end())
+
+
+# Regions with no target country in them. A remote listing located only there
+# ("Remote - LATAM", "Latin America", "Africa") hires from that region.
+_NONTARGET_REGION_RE = re.compile(
+    r"(?<![a-z])(latam|latin america|south america|central america|sub-saharan africa|africa)(?![a-z])",
+    re.I,
+)
+_ANYWHERE_RE = re.compile(r"(?<![a-z])(worldwide|anywhere|global|international)(?![a-z])", re.I)
+
+
+def nontarget_region_only(location: str, country: str = "") -> str:
+    """The region name when the location names only a non-target region, else ''."""
+    loc = f"{location or ''} {country or ''}"
+    m = _NONTARGET_REGION_RE.search(loc)
+    if not m or _ANYWHERE_RE.search(loc):
+        return ""
+    if find_target_country(location or "") is not None:
+        return ""  # "Remote, Africa or Germany" names a target too
+    return m.group(1)

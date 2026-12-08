@@ -79,7 +79,7 @@ def rescreen(store: Any, *, apply: bool = False, include_non_jobs: bool = False)
             "Skill Score": rec.skill_score,
         }
         cur_next = (row.next_action or "").strip()
-        if not cur_next or "(fit " in cur_next:
+        if not cur_next or "(fit " in cur_next or cur_next.startswith("contact_tier_"):
             fields["Next Action"] = rec.next_action
         new_notes = (rec.notes or "").replace(row.notes or "", "").strip(" |")
         if new_notes:

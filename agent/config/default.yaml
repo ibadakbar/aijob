@@ -36,6 +36,11 @@ quality:
     agency_mode: flag      # flag = keep + note + lower fit; skip = drop agency posts
     years_drop_above: 3    # drop when the JD asks >= profile years + this (else label "above band")
     agencies: []           # extra staffing agencies to flag, e.g. ["Some Recruiting Ltd"]
+  # Recheck Path C ("maybe") and thin rows against the full job page
+  recheck:
+    enabled: true
+    per_cycle: 40
+    recheck_days: 7
   liveness:
     enabled: true
     per_cycle: 25          # top active jobs re-checked each cycle (open / closed)

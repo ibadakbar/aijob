@@ -437,6 +437,27 @@ elif page == "Apply Assist":
         if rec.contact_email:
             st.write("Contact email:", rec.contact_email)
 
+        # One-click outcome: these marks are what `calibrate` and `follow-ups` learn from
+        st.caption("Quick status: every mark teaches the scoring what you actually want")
+        q1, q2, q3, q4 = st.columns(4)
+        quick = None
+        if q1.button("Applied", key=f"q_applied_{rec.id}"):
+            quick = ("applied", "await_response")
+        if q2.button("Not a fit", key=f"q_skip_{rec.id}"):
+            quick = ("skipped", "")
+        if q3.button("Interview", key=f"q_int_{rec.id}"):
+            quick = ("interview", "prepare_interview")
+        if q4.button("Rejected", key=f"q_rej_{rec.id}"):
+            quick = ("rejected", "")
+        if quick:
+            store.update_opportunity_fields(
+                rec.id,
+                status=quick[0],
+                notes_append=f"[{quick[0]} {datetime.now().strftime('%Y-%m-%d %H:%M')}]",
+                next_action=quick[1],
+            )
+            st.success(f"Marked {quick[0]}.")
+
         c1, c2, c3 = st.columns(3)
         do_url = c1.checkbox("Open apply URL in browser", value=True)
         do_mail = c2.checkbox("Open mail draft (mailto)", value=False)
@@ -651,8 +672,37 @@ elif page == "Contacts":
     st.caption(f"{len(rows)} contacts · {date_label}")
 
 elif page == "Source Performance":
-    st.write("See `Source Performance` sheet in the workbook for per-source runs.")
-    st.code(str(store.path))
+    from agent.net_health import breaker
+    from agent.quality.source_yield import source_yield_report
+
+    st.subheader("Which sources earn their run time")
+    st.caption(
+        "Gate seen/kept = listings the source sent and how many passed the filters. "
+        "Apply+ = open Strong apply / Apply rows. Expired later = dropped afterwards by "
+        "rescreen, the job-page recheck or the closed-job check."
+    )
+    st.dataframe(source_yield_report(store), use_container_width=True, hide_index=True)
+    st.subheader("Source health")
+    health = breaker.status()
+    if health:
+        st.dataframe(
+            [
+                {
+                    "Source": k,
+                    "Paused": "yes" if v.get("paused") else "",
+                    "Paused until": v.get("paused_until_human", "") if v.get("paused") else "",
+                    "Fails in a row": v.get("fails", 0),
+                    "Last error": v.get("last_error", ""),
+                    "Last OK": v.get("last_ok", ""),
+                }
+                for k, v in health.items()
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.caption("No source failures recorded.")
+    st.caption(f"Workbook: {store.path}")
 
 elif page == "Search Configuration":
     cfg = ROOT / "agent" / "config" / "default.yaml"

@@ -295,9 +295,52 @@ class AgentRunner:
         state.setdefault("last_runs", {})[key] = datetime.now().isoformat()
         save_state(state)
 
+    def _liveness(self) -> dict[str, Any]:
+        """Retire closed postings among the best open listings (career-ops liveness)."""
+        try:
+            from agent.discovery.jobs.ingest import _quality_config
+            from agent.quality.liveness_job import run_liveness
+
+            lcfg = _quality_config("liveness")
+            if not lcfg.get("enabled", True):
+                return {"skipped": "disabled"}
+            return run_liveness(
+                self.store,
+                per_cycle=int(lcfg.get("per_cycle", 25)),
+                recheck_days=int(lcfg.get("recheck_days", 5)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("liveness failed: %s", exc)
+            return {"ok": False, "error": str(exc)}
+
+    def _recheck(self) -> dict[str, Any]:
+        """Re-judge Path C / thin rows against their full job page."""
+        try:
+            from agent.discovery.jobs.ingest import _quality_config
+            from agent.quality.recheck import recheck_maybe
+
+            cfg = _quality_config("recheck")
+            if not cfg.get("enabled", True):
+                return {"skipped": "disabled"}
+            return recheck_maybe(
+                self.store,
+                per_cycle=int(cfg.get("per_cycle", 40)),
+                recheck_days=int(cfg.get("recheck_days", 7)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("recheck failed: %s", exc)
+            return {"ok": False, "error": str(exc)}
+
     def run_once(self, engine: str = "all") -> dict[str, Any]:
         self.store.ensure_workbook()
         results: dict[str, Any] = {}
+        # Offline? Skip the whole cycle instead of timing out every source and
+        # recording every board as failed.
+        from agent.net_health import online
+
+        if not online(cache_seconds=0):
+            self.log.warning("Network down: skipping this cycle")
+            return {"skipped": "offline"}
         # Always enforce 3-month ceiling on existing Excel rows
         try:
             results["expire_stale"] = self.store.expire_stale_opportunities(backup=False)
@@ -322,21 +365,8 @@ class AgentRunner:
                 linkedin_timeout=int(jobs_cfg.get("linkedin_timeout", 60)),
             )
         if engine in ("all", "jobs"):
-            # Retire closed postings among the best open listings (career-ops liveness)
-            try:
-                from agent.discovery.jobs.ingest import _quality_config
-                from agent.quality.liveness_job import run_liveness
-
-                lcfg = _quality_config("liveness")
-                if lcfg.get("enabled", True):
-                    results["liveness"] = run_liveness(
-                        self.store,
-                        per_cycle=int(lcfg.get("per_cycle", 25)),
-                        recheck_days=int(lcfg.get("recheck_days", 5)),
-                    )
-            except Exception as exc:  # noqa: BLE001
-                self.log.warning("liveness failed: %s", exc)
-                results["liveness"] = {"ok": False, "error": str(exc)}
+            results["liveness"] = self._liveness()
+            results["recheck"] = self._recheck()
         if engine in ("all", "ats", "jobs") and self._engine_on("companies", True):
             self.log.info("Running ATS/careers deep crawl")
             results["ats"] = run_ats_deep_crawl(
@@ -461,7 +491,7 @@ class AgentRunner:
             jcfg = self._engines.get("jobs") or {}
 
             def _jobs_worker():
-                return run_job_discovery(
+                res = run_job_discovery(
                     self.store,
                     limit=int(jcfg.get("limit", 30)),
                     since=str(jcfg.get("since", "3d")),
@@ -475,6 +505,10 @@ class AgentRunner:
                     linkedin_max_queries=int(jcfg.get("linkedin_max_queries", 6)),
                     linkedin_timeout=int(jcfg.get("linkedin_timeout", 60)),
                 )
+                if isinstance(res, dict):
+                    res["liveness"] = self._liveness()
+                    res["recheck"] = self._recheck()
+                return res
 
             ecfg = self._engines.get("enrichment") or {}
 
@@ -499,6 +533,16 @@ class AgentRunner:
                 ("agencies", self.intervals["agencies"], "agencies", lambda: run_agency_discovery(self.store)),
                 ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", _enrich_worker),
             ]
+            from agent.net_health import online
+
+            if not online(cache_seconds=0):
+                # Offline: run nothing, mark nothing, so every engine runs as
+                # soon as the network is back.
+                self.log.warning("Network down: engines wait for it to come back")
+                note("network down: cycle skipped")
+                save_state(state)
+                self._stop.wait(60)
+                continue
             for key, interval, eng_name, fn in workers:
                 if not self._engine_on(
                     eng_name,

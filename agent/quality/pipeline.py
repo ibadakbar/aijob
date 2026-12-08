@@ -304,6 +304,13 @@ def apply_quality_gates(
 
     result.stats = counts
     screen.save_audit()
+    if records:
+        try:
+            from agent.quality.source_yield import record_gate_run
+
+            record_gate_run(records, result)
+        except Exception:  # noqa: BLE001
+            pass
     return result
 
 

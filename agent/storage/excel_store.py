@@ -97,7 +97,8 @@ ALL_OPPORTUNITIES_COLUMNS = [
 
 # Manual fields preserved on upsert
 PRESERVE_ON_UPDATE = ("Status", "Notes", "Next Action")
-_FIT_LABEL = re.compile(r"\(fit \d(?:\.\d)?/5\)")
+# Machine-written Next Action values: refreshed on update, never "preserved"
+_FIT_LABEL = re.compile(r"\(fit \d(?:\.\d)?/5\)|^contact_tier_[ABC]$")
 # Contact fields: never overwrite a filled value with a blank one on update
 # (a later hunter pass without a contact must not erase one found earlier).
 KEEP_IF_NEW_BLANK = (

@@ -6,6 +6,8 @@ Never invents contacts — only extracts what the listing text already publishes
 from __future__ import annotations
 
 import re
+
+from .email_quality import is_junk_email
 from typing import Iterable
 
 SCAM_RULES: list[tuple[str, str]] = [
@@ -86,7 +88,7 @@ def extract_published_emails(*blobs: str) -> list[str]:
             e = e.strip(".").lower()
             if e.rsplit(".", 1)[-1] in _NOT_TLD:
                 continue
-            if e in found or _NOISE_EMAIL.search(e):
+            if e in found or _NOISE_EMAIL.search(e) or is_junk_email(e):
                 continue
             found.append(e)
     return found

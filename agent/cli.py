@@ -97,6 +97,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("registry-status", help="Registry rotation progress and dead/empty board counts")
     p_live = sub.add_parser("liveness", help="Check the best open listings are still open; expire closed ones")
     p_live.add_argument("--limit", type=int, default=25)
+    p_rc = sub.add_parser("recheck", help="Re-judge Path C / thin rows against the full job page")
+    p_rc.add_argument("--limit", type=int, default=40)
+    p_rc.add_argument("--dry-run", action="store_true", help="Report only, write nothing")
+    sub.add_parser("source-health", help="Paused / failing sources (circuit breakers)")
+    sub.add_parser("source-yield", help="Per source: seen, kept, Apply+ rows, contacts, acted on")
     sub.add_parser("calibrate", help="Does the fit band predict what you act on?")
     p_cov = sub.add_parser("coverage-check", help="Why would this listing be kept or dropped?")
     p_cov.add_argument("--title", required=True)
@@ -241,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd in (
         "registry-sweep",
         "registry-status",
+        "recheck",
+        "source-health",
+        "source-yield",
         "liveness",
         "calibrate",
         "coverage-check",
@@ -264,6 +272,18 @@ def main(argv: list[str] | None = None) -> int:
                 out.update(kept=len(gated.kept), dropped=len(gated.dropped), **res)
             else:
                 out["sample"] = [f"{h['company']} | {h['title']} | {h['location']}" for h in reg["jobs"][:15]]
+        elif args.cmd == "recheck":
+            from agent.quality.recheck import recheck_maybe
+
+            out = recheck_maybe(store, per_cycle=args.limit, recheck_days=0, apply=not args.dry_run)
+        elif args.cmd == "source-yield":
+            from agent.quality.source_yield import source_yield_report
+
+            out = source_yield_report(store)
+        elif args.cmd == "source-health":
+            from agent.net_health import breaker, online
+
+            out = {"online": online(cache_seconds=0), "sources": breaker.status()}
         elif args.cmd == "registry-status":
             out = learn.registry_status()
         elif args.cmd == "liveness":

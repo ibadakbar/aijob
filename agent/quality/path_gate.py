@@ -10,6 +10,7 @@ from job_scraper.engine.eligibility import (
     attendance_requirement,
     country_restriction,
     has_widening_phrase,
+    nontarget_region_only,
     visa_refusal,
 )
 from job_scraper.engine.markets import country_code
@@ -117,6 +118,10 @@ def _eligibility_check(rec: OpportunityRecord) -> str:
     rec_iso = country_code(rec.country or "") or detect_country(rec.location or "") or ""
     if rec_iso and rec_iso in home_isos:
         return ""  # home market: any mode, no visa needed
+
+    region = nontarget_region_only(rec.location or "")
+    if region:
+        return f"region_locked: listed for {region} only"
 
     lock = country_restriction(text, authorized_in=auth)
     if lock:

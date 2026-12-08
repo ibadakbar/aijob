@@ -91,3 +91,16 @@ def test_eligibility():
 
 def test_old_relaxed_onsite_rows_not_eligible():
     assert eligibility(_r(48, remote_type="onsite", path="C", country="DE")) == "Not eligible"
+
+
+def test_is_fully_remote():
+    from types import SimpleNamespace as R
+    from agent.dashboard.listing_filters import is_fully_remote
+
+    assert is_fully_remote(R(remote_type="remote", path="A", role_or_title="React Dev", location="Worldwide"))
+    assert is_fully_remote(R(remote_type="", path="A", role_or_title="Frontend", location=""))
+    assert not is_fully_remote(R(remote_type="", path="C", role_or_title="Frontend", location=""))
+    assert not is_fully_remote(R(remote_type="hybrid", path="B", role_or_title="Dev", location="Berlin"))
+    assert not is_fully_remote(R(remote_type="onsite", path="PK", role_or_title="Dev", location="Lahore"))
+    assert not is_fully_remote(R(remote_type="remote", path="PK", role_or_title="Full Stack (Lahore Onsite)", location="Pakistan"))
+    assert not is_fully_remote(R(remote_type="remote", path="A", role_or_title="Frontend | Hybrid", location="London"))

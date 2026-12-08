@@ -239,7 +239,11 @@ def sweep(
             hit["path"] = j.raw["path"]
         hits.append(hit)
 
-    state["cursor"] = new_cursor
+    # Mostly errors = the network or an API was down, not the boards. Keep the
+    # cursor so the same boards are read next cycle instead of being skipped
+    # for a whole rotation.
+    stalled = bool(batch) and counts["error"] >= max(3, len(batch) // 2)
+    state["cursor"] = cursor if stalled else new_cursor
     state["boards"] = memory
     state["last_run"] = stamp
     state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -250,7 +254,8 @@ def sweep(
         "meta": {
             "boards_total": n,
             "boards_read": len(batch),
-            "cursor": new_cursor,
+            "cursor": state["cursor"],
+            "stalled": stalled,
             "seconds": round(time.monotonic() - t0, 1),
             "title_dropped": title_dropped,
             "path_near_misses": len(near),

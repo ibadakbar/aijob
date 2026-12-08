@@ -139,12 +139,20 @@ def _visa_discover(
         cmd.extend(["--sources", sources])
     if volume:
         cmd.append("--volume")
+    from agent.net_health import breaker
+
+    name = f"visa_{tag}"
+    if not breaker.allow(name):
+        scrape_done(name, error="paused after repeated failures (cool-down)")
+        return []
     try:
         rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
-        scrape_done(f"visa_{tag}", hits=len(rows), samples=rows)
+        breaker.ok(name)
+        scrape_done(name, hits=len(rows), samples=rows)
         return rows
     except Exception as exc:  # noqa: BLE001
-        scrape_done(f"visa_{tag}", error=str(exc))
+        breaker.fail(name, exc)
+        scrape_done(name, error=str(exc))
         raise
 
 
@@ -168,11 +176,18 @@ def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any
         "--scrape-hits",
         str(out_path),
     ]
+    from agent.net_health import breaker
+
+    if not breaker.allow("board_scrape"):
+        scrape_done("board_scrape", error="paused after repeated failures (cool-down)")
+        return []
     try:
         rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        breaker.ok("board_scrape")
         scrape_done("board_scrape", hits=len(rows), samples=rows)
         return rows
     except Exception as exc:  # noqa: BLE001
+        breaker.fail("board_scrape", exc)
         scrape_done("board_scrape", error=str(exc))
         raise
 
