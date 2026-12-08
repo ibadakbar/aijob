@@ -5,7 +5,8 @@ Examples:
   python tools/visa_discover.py --path-ab --since 14d --new-only --limit 30
   python tools/visa_discover.py --volume --path-ab --since 14d --new-only --limit 40
 
---volume adds JobSpy + RemoteOK + WeWorkRemotely + HiringCafe (Apify if token set).
+--volume adds JobSpy + RemoteOK + WWR + HiringCafe + Himalayas + Jobicy +
+Working Nomads + HN Who is hiring? (Apify if token set).
 """
 
 from __future__ import annotations

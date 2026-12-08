@@ -563,10 +563,52 @@ class AgentRunner:
                 visa_fast_timeout=int(jobs_cfg.get("visa_fast_timeout", 240)),
                 visa_volume_timeout=int(jobs_cfg.get("visa_volume_timeout", 420)),
                 board_timeout=int(jobs_cfg.get("board_timeout", 300)),
+                linkedin_depth=bool(jobs_cfg.get("linkedin_depth", True)),
+                linkedin_max_queries=int(jobs_cfg.get("linkedin_max_queries", 6)),
+                linkedin_timeout=int(jobs_cfg.get("linkedin_timeout", 60)),
             )
+            # Retire closed postings + re-judge "maybe" rows for this workspace
+            out["liveness"] = self._liveness(store)
+            out["recheck"] = self._recheck(store)
             # Keep runner.store pointing at last hunted workbook for status helpers
             self.store = store
             return out
+
+    def _liveness(self, store: Any) -> dict[str, Any]:
+        """Retire closed postings among the best open listings (career-ops liveness)."""
+        try:
+            from agent.discovery.jobs.ingest import _quality_config
+            from agent.quality.liveness_job import run_liveness
+
+            lcfg = _quality_config("liveness")
+            if not lcfg.get("enabled", True):
+                return {"skipped": "disabled"}
+            return run_liveness(
+                store,
+                per_cycle=int(lcfg.get("per_cycle", 25)),
+                recheck_days=int(lcfg.get("recheck_days", 5)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("liveness failed: %s", exc)
+            return {"ok": False, "error": str(exc)}
+
+    def _recheck(self, store: Any) -> dict[str, Any]:
+        """Re-judge Path C / thin rows against their full job page."""
+        try:
+            from agent.discovery.jobs.ingest import _quality_config
+            from agent.quality.recheck import recheck_maybe
+
+            cfg = _quality_config("recheck")
+            if not cfg.get("enabled", True):
+                return {"skipped": "disabled"}
+            return recheck_maybe(
+                store,
+                per_cycle=int(cfg.get("per_cycle", 40)),
+                recheck_days=int(cfg.get("recheck_days", 7)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("recheck failed: %s", exc)
+            return {"ok": False, "error": str(exc)}
 
     def _run_engine_for_slug(self, slug: str, key: str, **overrides: Any) -> dict[str, Any]:
         """Run one non-job engine for one user's workspace (their profile + workbook)."""
@@ -645,6 +687,13 @@ class AgentRunner:
         }
 
     def run_once(self, engine: str = "all") -> dict[str, Any]:
+        # Offline? Skip the whole cycle instead of timing out every source and
+        # recording every board as failed.
+        from agent.net_health import online
+
+        if not online(cache_seconds=0):
+            self.log.warning("Network down: skipping this cycle")
+            return {"skipped": "offline"}
         # Re-bind workbook + profile workspace each cycle (Setup may have changed)
         profile = None
         plan: dict[str, bool] = {
@@ -836,6 +885,16 @@ class AgentRunner:
                 ("agencies", self.intervals["agencies"], "agencies", lambda: self._engine_all_slugs("agencies"), any_ready),
                 ("enrichment", self.intervals.get("enrichment", 3600), "enrichment", lambda: self._engine_all_slugs("enrichment"), any_ready),
             ]
+            from agent.net_health import online
+
+            if not online(cache_seconds=0):
+                # Offline: run nothing, mark nothing, so every engine runs as
+                # soon as the network is back.
+                self.log.warning("Network down: engines wait for it to come back")
+                note("network down: cycle skipped")
+                save_state(state)
+                self._stop.wait(60)
+                continue
             for key, interval, eng_name, fn, allowed in workers:
                 if not allowed:
                     continue

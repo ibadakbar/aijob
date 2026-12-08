@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from agent.discovery.jobs.query_packs import QueryPack
+from job_scraper.engine.markets import country_code
 from agent.profile.loader import get_active_profile
 from agent.profile.schema import (
     MOBILITY_LOCAL_ONLY,
@@ -48,7 +49,7 @@ def _country_csv(profile: UserProfile) -> str:
         key = str(m).strip().casefold()
         if "worldwide" in key or "remote" == key:
             continue
-        code = _MARKET_ISO.get(key)
+        code = _MARKET_ISO.get(key) or (country_code(key) or "").lower()
         if code and code not in codes:
             codes.append(code)
     return ",".join(codes) if codes else ""

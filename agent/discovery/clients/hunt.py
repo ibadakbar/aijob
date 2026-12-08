@@ -272,7 +272,7 @@ def run_client_discovery(
     try:
         from agent.enrichment.contact_chain import enrich_record_contact_chain
 
-        for rec in records[: min(30, len(records))]:
+        for rec in records[: min(60, len(records))]:
             if rec.contact_email and (rec.contact_phone or getattr(rec, "contact_whatsapp", "")):
                 continue
             try:

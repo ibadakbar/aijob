@@ -50,6 +50,15 @@ class UserProfile:
     allow_relocation: bool = True
 
     documents: list[str] = field(default_factory=list)  # relative paths under uploads/
+
+    # Screening (drive the quality gates; all optional)
+    years_of_experience: float = 0.0  # compared with "N+ years" stated in a JD
+    authorized_in: list[str] = field(default_factory=list)  # countries where no visa is needed
+    title_exclude: list[str] = field(default_factory=list)  # title words that drop a job
+    min_salary_by_currency: dict[str, float] = field(default_factory=dict)  # {"USD": 40000}
+    employment_types: list[str] = field(default_factory=list)  # full_time|part_time|contract|internship
+    languages: list[str] = field(default_factory=lambda: ["English"])
+    skip_other_languages: bool = True
     schema_version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -72,6 +81,10 @@ class UserProfile:
             "work_modes",
             "documents",
             "experience_levels",
+            "authorized_in",
+            "title_exclude",
+            "employment_types",
+            "languages",
         ):
             if key in raw and isinstance(raw[key], str):
                 raw[key] = [x.strip() for x in raw[key].split(",") if x.strip()]

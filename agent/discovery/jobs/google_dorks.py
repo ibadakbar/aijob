@@ -328,20 +328,39 @@ def _search_ddgs(query: str, *, num: int = 8) -> list[dict[str, Any]]:
         for b in (os.environ.get("DDGS_BACKEND") or "bing,duckduckgo,yahoo,google").split(",")
         if b.strip()
     ]
+    from agent.net_health import breaker, looks_like_network_error, online
+
+    if not online():
+        log.info("ddgs skipped: offline")
+        return []
     last_err: Exception | None = None
+    tried = 0
     for backend in backends:
+        name = f"ddgs:{backend}"
+        if not breaker.allow(name):
+            continue  # paused after repeated failures
+        tried += 1
         try:
             rows = list(
                 DDGS().text(query, max_results=num, backend=backend, timelimit="m")
             )
+            breaker.ok(name)
             if rows:
                 return rows
         except Exception as exc:  # noqa: BLE001
+            if "no results" in str(exc).lower():
+                breaker.ok(name)  # an empty answer is not a broken backend
+                continue
             last_err = exc
             log.debug("ddgs backend %s failed: %s", backend, exc)
+            if looks_like_network_error(exc) and not online(cache_seconds=0):
+                break  # the network is down, not the backend: don't blame it
+            breaker.fail(name, exc)
             continue
     if last_err:
         log.warning("ddgs all backends failed: %s", last_err)
+    elif not tried:
+        log.info("ddgs skipped: every backend paused (cool-down)")
     return []
 
 

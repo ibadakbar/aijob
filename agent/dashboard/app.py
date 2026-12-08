@@ -23,6 +23,7 @@ for _mod_name in list(sys.modules):
         del sys.modules[_mod_name]
 importlib.invalidate_caches()
 
+from agent.dashboard.listing_filters import render_listing_filters  # noqa: E402
 from agent.apply_assist import (  # noqa: E402
     CANDIDATE,
     is_arbeitnow,
@@ -230,6 +231,15 @@ def sort_fit_then_fresh(rows: list[OpportunityRecord]) -> list[OpportunityRecord
         key=lambda r: (float(r.opportunity_score or 0), _found_at_sort_key(r)),
         reverse=True,
     )
+def _open_link_config() -> dict[str, Any]:
+    """'Open' column: a clickable link that opens the listing in a new tab."""
+    try:
+        return {"Open": st.column_config.LinkColumn("Open", display_text="Open \u2197", width="small")}
+    except Exception:  # noqa: BLE001 — older Streamlit: plain link column
+        try:
+            return {"Open": st.column_config.LinkColumn("Open")}
+        except Exception:  # noqa: BLE001
+            return {}
 
 
 def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
@@ -253,6 +263,7 @@ def rows_to_table(rows: list[OpportunityRecord]) -> list[dict[str, Any]]:
                 "Intent": r.intent_classification,
                 "Source": r.source_name,
                 "URL": r.source_url,
+                "Open": r.source_url,
                 "Status": r.status,
                 # Posted = listing publish date only (no fake 12:00 AM)
                 "Posted": format_12h(r.posted_date) if r.posted_date else "",
@@ -697,41 +708,20 @@ elif page == "Overview":
     st.subheader("Ranked opportunities")
     ov_rows = _visible_rows(_all_live)
     ov_rows, date_label = render_date_filter(ov_rows, key_prefix="overview")
-    f1, f2, f3, f4 = st.columns(4)
-    ov_q = f1.text_input("Company / title", key="overview_search")
-    ov_min = f2.slider("Min score", 0, 100, 0, key="overview_min_score")
-    ov_type = f3.multiselect(
-        "Type",
-        sorted({(r.opportunity_type or "job").lower() for r in ov_rows} or {"job"}),
-        default=None,
-        key="overview_type",
-    )
-    ov_contact = f4.selectbox(
-        "Contact",
-        ["Any", "Has email", "Has apply URL", "Has email or URL"],
-        key="overview_contact",
-    )
+    ov_rows, _flt = render_listing_filters(ov_rows, key_prefix="overview")
+    date_label = f"{date_label} · {_flt}"
+    ov_q = st.text_input("Filter company / title", key="overview_search")
+    ov_min = st.slider("Min score", 0, 100, 0, key="overview_min_score")
     filtered = []
     for r in ov_rows:
         if r.opportunity_score < ov_min:
             continue
-        if ov_type and (r.opportunity_type or "").lower() not in ov_type:
-            continue
         blob = f"{r.company} {r.role_or_title}".lower()
         if ov_q and ov_q.lower() not in blob:
             continue
-        has_email = bool(r.contact_email)
-        has_url = bool(r.source_url)
-        if ov_contact == "Has email" and not has_email:
-            continue
-        if ov_contact == "Has apply URL" and not has_url:
-            continue
-        if ov_contact == "Has email or URL" and not (has_email or has_url):
-            continue
         filtered.append(r)
     ranked = sort_fit_then_fresh(filtered)
-    ov_data = rows_to_table(ranked)
-    # rows_to_table re-sorts newest — rebuild from ranked order
+    # Fit/score order (rows_to_table would re-sort newest first)
     ov_data = []
     for r in ranked:
         ov_data.append(
@@ -752,9 +742,10 @@ elif page == "Overview":
                 "URL": r.source_url,
                 "Status": r.status,
                 "Posted": format_12h(r.posted_date) if r.posted_date else "",
+                "Open": r.source_url or "",
             }
         )
-    st.dataframe(ov_data, use_container_width=True, height=420)
+    st.dataframe(ov_data, use_container_width=True, height=480, column_config=_open_link_config())
     st.caption(
         f"{len(ov_data)} rows · sorted by fit score then freshness · {date_label}"
     )
@@ -864,6 +855,27 @@ elif page == "Apply Assist":
         if rec.contact_email:
             st.write("Contact email:", rec.contact_email)
 
+        # One-click outcome: these marks are what `calibrate` and `follow-ups` learn from
+        st.caption("Quick status: every mark teaches the scoring what you actually want")
+        q1, q2, q3, q4 = st.columns(4)
+        quick = None
+        if q1.button("Applied", key=f"q_applied_{rec.id}"):
+            quick = ("applied", "await_response")
+        if q2.button("Not a fit", key=f"q_skip_{rec.id}"):
+            quick = ("skipped", "")
+        if q3.button("Interview", key=f"q_int_{rec.id}"):
+            quick = ("interview", "prepare_interview")
+        if q4.button("Rejected", key=f"q_rej_{rec.id}"):
+            quick = ("rejected", "")
+        if quick:
+            store.update_opportunity_fields(
+                rec.id,
+                status=quick[0],
+                notes_append=f"[{quick[0]} {datetime.now().strftime('%Y-%m-%d %H:%M')}]",
+                next_action=quick[1],
+            )
+            st.success(f"Marked {quick[0]}.")
+
         c1, c2, c3 = st.columns(3)
         do_url = c1.checkbox("Open apply URL in browser", value=True)
         do_mail = c2.checkbox("Open mail draft (mailto)", value=False)
@@ -942,6 +954,8 @@ elif page == "Clients":
         if r.opportunity_type.lower() == "client"
     ]
     rows, date_label = render_date_filter(rows, key_prefix="clients")
+    rows, _flt = render_listing_filters(rows, key_prefix="clients")
+    date_label = f"{date_label} · {_flt}"
     f1, f2, f3 = st.columns(3)
     only_email = f1.checkbox("Has email", value=False, key="clients_email")
     only_phone = f2.checkbox("Has phone", value=False, key="clients_phone")
@@ -991,10 +1005,11 @@ elif page == "Clients":
                 "Intent": r.intent_classification,
                 "Source": r.source_name,
                 "URL": r.source_url,
+                "Open": r.source_url,
                 "Status": r.status,
             }
         )
-    st.dataframe(client_view, use_container_width=True, height=520)
+    st.dataframe(client_view, use_container_width=True, height=520, column_config=_open_link_config())
     with_email = sum(1 for r in filtered if r.contact_email)
     with_phone = sum(1 for r in filtered if getattr(r, "contact_phone", ""))
     st.caption(
@@ -1039,6 +1054,8 @@ elif page in (
         rows = [r for r in rows if r.opportunity_type.lower() in type_filter]
 
     rows, date_label = render_date_filter(rows, key_prefix=page.replace(" ", "_").lower())
+    rows, _flt = render_listing_filters(rows, key_prefix=page.replace(" ", "_").lower())
+    date_label = f"{date_label} · {_flt}"
     min_score = st.slider("Min score", 0, 100, 0)
     grade = st.multiselect("Grade", ["A", "B", "C", "Low"], default=["A", "B", "C", "Low"])
     q = st.text_input("Search company / title")
@@ -1053,7 +1070,7 @@ elif page in (
             continue
         filtered.append(r)
     data = rows_to_table(filtered)
-    st.dataframe(data, use_container_width=True, height=520)
+    st.dataframe(data, use_container_width=True, height=520, column_config=_open_link_config())
     st.caption(
         f"{len(data)} rows · newest on top · "
         f"Found at = current time when saved · Posted = listing publish date · "
@@ -1067,6 +1084,8 @@ elif page == "Contacts":
         if r.contact_email or getattr(r, "contact_phone", "") or getattr(r, "contact_whatsapp", "")
     ]
     rows, date_label = render_date_filter(rows, key_prefix="contacts")
+    rows, _flt = render_listing_filters(rows, key_prefix="contacts")
+    date_label = f"{date_label} · {_flt}"
     st.dataframe(
         [
             {
@@ -1099,6 +1118,37 @@ elif page == "Contacts":
             st.success(f"Checked {part.get('checked', 0)} leads · found contacts for {part.get('found', 0)}")
 
 elif page == "Source Performance":
+    from agent.net_health import breaker
+    from agent.quality.source_yield import source_yield_report
+
+    st.subheader("Which sources earn their run time")
+    st.caption(
+        "Gate seen/kept = listings the source sent and how many passed the filters. "
+        "Apply+ = open Strong apply / Apply rows. Expired later = dropped afterwards by "
+        "rescreen, the job-page recheck or the closed-job check."
+    )
+    st.dataframe(source_yield_report(store), use_container_width=True, hide_index=True)
+    st.subheader("Source health")
+    health = breaker.status()
+    if health:
+        st.dataframe(
+            [
+                {
+                    "Source": k,
+                    "Paused": "yes" if v.get("paused") else "",
+                    "Paused until": v.get("paused_until_human", "") if v.get("paused") else "",
+                    "Fails in a row": v.get("fails", 0),
+                    "Last error": v.get("last_error", ""),
+                    "Last OK": v.get("last_ok", ""),
+                }
+                for k, v in health.items()
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.caption("No source failures recorded.")
+    st.caption(f"Workbook: {store.path}")
     st.subheader("Source performance")
     st.caption(f"Workbook: `{store.path}`")
     sheet_rows = store.load_source_performance()
@@ -1120,12 +1170,22 @@ elif page == "Search Configuration":
     st.code(cfg.read_text(encoding="utf-8") if cfg.exists() else "missing config", language="yaml")
 
 elif page == "Logs":
-    st.caption("Live scrape trail — what the agent is reading right now")
+    st.caption("Live scrape trail — scrapers + Gemini/AI steps (lines starting with AI ▶ / AI ✔)")
     activity = ROOT / "logs" / "agent_activity.log"
     log_path = ROOT / "logs" / "agent.log"
     if activity.exists():
-        st.subheader("Activity (scrape / read / save)")
-        st.code(activity.read_text(encoding="utf-8")[-12000:], language="text")
+        raw_act = activity.read_text(encoding="utf-8")
+        st.subheader("Activity (scrape / read / save / AI)")
+        st.code(raw_act[-12000:], language="text")
+        ai_lines = [ln for ln in raw_act.splitlines() if " AI " in ln or ln.endswith("ai_listings") or "Gemini" in ln or "AI ▶" in ln or "AI ✔" in ln or "AI ✖" in ln or "AI ·" in ln]
+        st.subheader("Gemini / AI only")
+        if ai_lines:
+            st.code("\n".join(ai_lines[-80:]), language="text")
+        else:
+            st.info(
+                "No Gemini lines yet. Press **Start** / **Run discovery now** with "
+                "`GEMINI_API_KEY` in `.env` — then refresh this page."
+            )
     else:
         st.write("No agent_activity.log yet — start the agent once.")
     if log_path.exists():

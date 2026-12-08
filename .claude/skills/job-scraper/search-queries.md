@@ -102,6 +102,43 @@ When evaluating results:
 
 Working languages and levels are in CLAUDE.md's Languages table. Apply `04-job-evaluation.md`'s Language Gate. English-required roles are PASS; roles requiring undeclared languages as the primary working language are FAIL.
 
+## Deep LinkedIn CLI packs (primary — use `linkedin-search` Bun CLI)
+
+Run a **rotating depth slice** every `/scrape` (not one Remote query). Keep volume low (LinkedIn ToS): ~6 queries default; up to ~10 when results are thin. Pause ~1–2s between calls. Cap `--limit 6–8` per call.
+
+### Path A — Remote / worldwide (always)
+
+```bash
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l Remote --remote remote --jobage 7 --limit 8 --format json -q "React OR Next.js TypeScript (worldwide OR \"from anywhere\" OR \"hire globally\" OR EOR)"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l Remote --remote remote --jobage 7 --limit 8 --format json -q "\"Full Stack\" OR \"Full-Stack\" (React OR Next.js) (\"visa sponsorship\" OR \"will sponsor\" OR relocation)"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l Remote --remote remote --jobage 7 --limit 8 --format json -q "\"Frontend\" OR SaaS (React OR Next.js OR TypeScript)"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l Remote --remote remote --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript) (contract OR freelance OR \"part-time\")"
+```
+
+Fresh Path A (48h) when hunting brand-new only:
+
+```bash
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l Remote --remote remote --jobage-minutes 2880 --limit 8 --format json -q "React OR Next.js TypeScript (worldwide OR international OR EOR OR \"visa sponsorship\")"
+```
+
+### Path B — Sponsor / relocation hubs (rotate 3–5 per run)
+
+No `--remote`. Keywords must include visa/reloc. Hubs: Berlin, Amsterdam, London, Dublin, Munich, Zurich, Sydney, Melbourne, Auckland, Toronto, Dubai, Stockholm, Singapore, Karachi.
+
+```bash
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Berlin, Germany" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript OR \"Full Stack\") (\"visa sponsorship\" OR \"will sponsor\" OR relocation OR \"work permit\" OR \"Blue Card\")"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Amsterdam, Netherlands" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript OR \"Full Stack\") (\"visa sponsorship\" OR \"will sponsor\" OR relocation OR \"work permit\")"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "London, United Kingdom" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript OR \"Full Stack\") (\"visa sponsorship\" OR \"Skilled Worker\" OR relocation)"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Dublin, Ireland" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript) (\"visa sponsorship\" OR relocation OR \"work permit\")"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Dubai, United Arab Emirates" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript) (visa OR Iqama OR relocation OR \"work permit\")"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Sydney, Australia" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript) (\"visa sponsorship\" OR relocation OR \"work visa\")"
+bun run .agents/skills/linkedin-search/cli/src/cli.ts search -l "Karachi, Pakistan" --jobage 14 --limit 6 --format json -q "(React OR Next.js OR TypeScript OR MERN OR \"Full Stack\")"
+```
+
+After search hits, use `detail <id>` on shortlisted IDs before keeping — drop US-only / UK-only fake-remote and unsponsored onsite.
+
+The 24/7 Excel agent runs the same packs via `agent/discovery/jobs/linkedin_depth.py` when `engines.jobs.linkedin_depth: true`.
+
 ## Date Filter
 
 Only include jobs posted within the last 14 days, or with an application deadline that has not yet passed. If a posting date cannot be determined, include it but flag as "date unknown".
@@ -112,3 +149,4 @@ If the user specifies a focus area, select queries from the matching category an
 - "/scrape [focus_area]" -> relevant category queries + custom focus-specific queries
 - "/scrape Germany visa" -> Priority 1 Germany + sponsorship queries
 - "/scrape contract Australia" -> Priority 3 + Australia location
+- "/scrape linkedin depth" -> Deep LinkedIn CLI packs (Path A + Path B hubs) above

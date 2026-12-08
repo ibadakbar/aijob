@@ -35,7 +35,9 @@ PC must stay on and awake. Agent runs via `start_agent.bat` / `python agent/cli.
 ## Quality
 
 - Zero-repeat fingerprints  
-- Path A/B + fake-remote gates (when visa/worldwide mode is on)  
+- Work-mode rule (every profile except "local only"): **remote** roles open to the user's country (Path A), **onsite/hybrid only with visa sponsorship or relocation** (Path B), and **any mode in the user's home country** (Path PK for Pakistan, HOME otherwise). Remote with no worldwide wording yet = Path C, rechecked against the job page each cycle  
+- Job-description eligibility check: country locks, region-only remote (LATAM/Africa), "no sponsorship", office days hidden in a remote listing  
+- Liveness + recheck each cycle, source cool-downs when offline/failing, junk-email filter  
 - Contact ladder: published email → founder LinkedIn → apply URL  
 - No auto-apply / no auto-outreach  
 

@@ -17,6 +17,7 @@ import re
 from typing import Optional
 
 from .model import NormalizedJob
+from .markets import LOCAL_ANY_MODE_COUNTRIES
 from .normalize import TARGET_COUNTRIES
 
 _PAKISTAN_RE = re.compile(
@@ -108,6 +109,8 @@ def _pakistan_local(job: NormalizedJob) -> bool:
     Prefer country / sweep tag / location — not full description — so a Berlin
     posting that mentions a Pakistan teammate does not get a false PK keep.
     """
+    if "PK" not in LOCAL_ANY_MODE_COUNTRIES:
+        return False  # Pakistan any-mode exception switched off in markets.py
     if job.country == "PK":
         return True
     if (job.raw or {}).get("sweep") == "pakistan_any_mode":

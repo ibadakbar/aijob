@@ -302,6 +302,10 @@ def _clean_email(email: str) -> str:
         return ""
     if domain.endswith((".png", ".jpg", ".gif", ".svg", ".webp", ".css", ".js")):
         return ""
+    from job_scraper.engine.email_quality import is_junk_email
+
+    if is_junk_email(e):
+        return ""  # error-tracker DSN, bounce address, hash-like local part, ...
     return e
 
 
@@ -373,7 +377,14 @@ _LINK_PRIORITY = (
     ("get-in-touch", 0),
     ("getintouch", 0),
     ("kontakt", 0),
-    ("impressum", 1),
+    ("impressum", 0),
+    ("imprint", 0),
+    ("mentions-legales", 1),
+    ("legal-notice", 1),
+    ("legal", 2),
+    ("privacy", 3),
+    ("datenschutz", 3),
+    ("terms", 5),
     ("team", 2),
     ("people", 2),
     ("about", 3),
@@ -384,7 +395,10 @@ _LINK_PRIORITY = (
     ("job", 5),
 )
 # Fallback guesses, best first (only used after the site's own links)
-_GUESS_PATHS = ("/contact", "/impressum", "/about", "/team", "/contact-us", "/about-us", "/company")
+_GUESS_PATHS = (
+    "/contact", "/impressum", "/imprint", "/about", "/team", "/contact-us", "/about-us",
+    "/legal", "/privacy", "/privacy-policy", "/datenschutz", "/terms", "/company",
+)
 
 
 def _contact_page_urls(home: str, html: str, *, limit: int = 6) -> list[str]:
@@ -446,7 +460,19 @@ def enrich_record_contact_chain(
         return {"ok": True, "skipped": True, "reason": "already_has_contacts", "pages": 0}
 
     seeds = _candidate_urls(rec)
-    if not seeds:
+    # Founder / client's own published emails: GitHub, HN/Reddit bios, Product Hunt,
+    # Indie Hackers, newsletter about pages (see founder_sources.py)
+    try:
+        from agent.enrichment.founder_sources import gather as _gather_founder
+
+        founder = _gather_founder(rec, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("founder sources failed: %s", exc)
+        founder = {"emails": [], "seeds": [], "texts": [], "urls": []}
+    for s in founder.get("seeds") or []:
+        if s not in seeds:
+            seeds.append(s)
+    if not seeds and not founder.get("emails"):
         return {"ok": True, "skipped": True, "reason": "no_public_url", "pages": 0}
 
     pages_fetched = 0
@@ -527,11 +553,16 @@ def enrich_record_contact_chain(
         if pages_fetched >= 2:
             break
 
-    if not all_text:
+    all_text.extend(founder.get("texts") or [])
+    chain_urls.extend(u for u in (founder.get("urls") or []) if u)
+    if not all_text and not founder.get("emails"):
         return {"ok": True, "skipped": False, "reason": "fetch_empty", "pages": 0}
 
     blob = "\n".join(all_text)
     emails = _emails_from_text(blob)
+    for fe, _where in founder.get("emails") or []:
+        if fe not in emails:
+            emails.append(fe)
     phone = extract_published_phone(blob)
     wa = extract_published_whatsapp(blob)
     if not wa and phone and re.search(r"(?i)whats?\s*app", blob):
@@ -617,6 +648,7 @@ def run_contact_chain_enrichment(
     only_missing: bool = True,
     workers: int = 6,
     types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter"),
+    linkedin_lookups: int = 8,
 ) -> dict[str, Any]:
     """Enrich Excel rows missing email/phone via public page chain."""
     store = store or store_for_active()
@@ -648,6 +680,8 @@ def run_contact_chain_enrichment(
             score += 1
         if not has_email:
             score += 2
+        # Best jobs first: a contact on a Strong apply row is worth the most
+        score += {"A": 4, "B": 2}.get((r.grade or "").strip(), 0)
         ranked.append((score, r))
     ranked.sort(key=lambda x: x[0], reverse=True)
     candidates = [r for _s, r in ranked[:limit]]
@@ -676,6 +710,31 @@ def run_contact_chain_enrichment(
             enriched += 1
             changed_rows.append(rec)
 
+    # Hiring person's LinkedIn for the strongest job rows (public search, few per run)
+    li_found = 0
+    li_budget = linkedin_lookups
+    if li_budget > 0:
+        from agent.enrichment.linkedin_people import add_linkedin_person
+        from agent.net_health import breaker
+
+        for rec in candidates:
+            if li_budget <= 0 or not breaker.allow("linkedin_people"):
+                break
+            if (rec.opportunity_type or "").lower() not in ("job", "contract") or rec.linkedin_url:
+                continue
+            if (rec.grade or "") not in ("A", "B"):
+                continue
+            li_budget -= 1
+            try:
+                if add_linkedin_person(rec):
+                    li_found += 1
+                    if rec not in changed_rows:
+                        changed_rows.append(rec)
+                        enriched += 1
+                breaker.ok("linkedin_people")
+            except Exception as exc:  # noqa: BLE001
+                breaker.fail("linkedin_people", exc)
+
     _save_tried(tried, tried_path)
     upsert: dict[str, Any] = {}
     if changed_rows:
@@ -695,6 +754,7 @@ def run_contact_chain_enrichment(
         "ok": True,
         "candidates": len(candidates),
         "enriched": enriched,
+        "linkedin_found": li_found,
         "upsert": upsert,
         "samples": details[:15],
     }

@@ -14,28 +14,13 @@ from __future__ import annotations
 from typing import Any
 
 from ..model import NormalizedJob
+from ..markets import INDEED_COUNTRIES, LOCAL_ANY_MODE_COUNTRIES
 from ..normalize import detect_country, detect_workplace, strip_html, title_matches_roles
 from ..sponsorship import classify_sponsorship
 from .base import FetchResult, SourceAdapter, SourceMeta
 
-# Target-geo Indeed hosts for remote / visa / relocation depth.
-WORLDWIDE_INDEED_COUNTRIES = [
-    "USA",
-    "UK",
-    "Canada",
-    "Germany",
-    "Netherlands",
-    "Ireland",
-    "Australia",
-    "New Zealand",
-    "UAE",
-    "Switzerland",
-    "Sweden",
-    "Denmark",
-    "Finland",
-    "Saudi Arabia",
-    "Qatar",
-]
+# Target-geo Indeed hosts for remote / visa / relocation depth (from markets.py).
+WORLDWIDE_INDEED_COUNTRIES = list(INDEED_COUNTRIES)
 
 # Compact country set for profile-mode (faster; Job-API style).
 PROFILE_INDEED_COUNTRIES = [
@@ -90,7 +75,7 @@ class JobSpyBoardsSource(SourceAdapter):
         role_filter: bool | None = None,
         max_jobs: int = 180,
         worldwide_countries: list[str] | None = None,
-        pakistan: bool = True,
+        pakistan: bool | None = None,
         profile_mode: bool = False,
         **_: Any,
     ) -> FetchResult:
@@ -106,6 +91,9 @@ class JobSpyBoardsSource(SourceAdapter):
         # Universal (Job-API style): title queries in, no software-title ban.
         if role_filter is None:
             role_filter = not profile_mode
+        if pakistan is None:
+            # Pakistan any-mode sweep (home market, every workplace mode).
+            pakistan = "PK" in LOCAL_ANY_MODE_COUNTRIES
 
         jobs: list[NormalizedJob] = []
         errors: list[str] = []

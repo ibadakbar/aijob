@@ -22,10 +22,10 @@ class QueryPack:
     notes: str = ""
 
 
-# Optional country hint for freehire --country (profile markets override this)
-TARGET_COUNTRIES = (
-    "DE,NL,GB,IE,US,CA,AU,NZ,SE,DK,FI,NO,BE,CH,CZ,AE,SA,QA,PK,SG"
-)
+from job_scraper.engine.markets import iso_csv
+
+# Target ISO countries (from job_scraper/engine/markets.py). freehire --country OR group.
+TARGET_COUNTRIES = iso_csv()
 
 # Deprecated: do not hardcode a profession. Use agent.profile.packs instead.
 QUERY_PACKS: list[QueryPack] = []

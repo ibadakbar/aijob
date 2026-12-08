@@ -334,12 +334,45 @@ def apply_contact_ladder_to_record(rec, contacts=None, founders=None, *, check_m
     from agent.models.opportunity import OpportunityRecord
 
     assert isinstance(rec, OpportunityRecord)
+
+    # Pull published emails from listing text (incl. jobs [at] co [dot] com)
+    contacts_list = list(contacts or [])
+    has_email_ch = any(
+        isinstance(c, dict)
+        and str(c.get("channel_type") or c.get("type") or "").lower() == "email"
+        and str(c.get("value") or "").strip()
+        for c in contacts_list
+    )
+    if not has_email_ch and not (rec.contact_email or "").strip():
+        try:
+            from job_scraper.engine.scam import extract_published_emails
+
+            for em in extract_published_emails(rec.description or "", rec.evidence or ""):
+                contacts_list.append(
+                    {
+                        "type": "email",
+                        "value": em,
+                        "verification_status": "PUBLIC_UNVERIFIED",
+                        "notes": "literal_email_on_official_page",
+                    }
+                )
+                break  # one published mailbox is enough for Tier A
+        except Exception:  # noqa: BLE001
+            pass
+
     verdict = ladder_from_contacts(
-        contacts,
+        contacts_list,
         source_url=rec.source_url,
         founders=founders,
         check_mx=check_mx,
     )
+    from job_scraper.engine.email_quality import is_junk_email
+
+    if verdict.email and is_junk_email(verdict.email):
+        verdict.email = ""
+    if rec.contact_email and is_junk_email(rec.contact_email):
+        rec.contact_email = ""  # never keep a tracker / bounce / placeholder address
+        rec.email_status = "NOT_FOUND"
     if verdict.email:
         rec.contact_email = verdict.email
         rec.email_status = verdict.email_status

@@ -25,6 +25,9 @@ python tools/board_scrape.py --limit 30
 | SmartRecruiters / Recruitee | Curated boards + inventory harvest |
 | JobSpy (`--volume`) | Indeed multi-country remote/visa + Pakistan any-mode (onsite/hybrid/remote) + LinkedIn/Glassdoor remote pass (`python-jobspy`) |
 | RemoteOK / WeWorkRemotely (`--volume`) | Worldwide remote feeds |
+| Himalayas / Jobicy / Working Nomads (`--volume`) | Extra worldwide remote APIs |
+| Hacker News Who is hiring? (`--volume`) | Algolia monthly thread, remote comments |
+| ATS expand | Greenhouse/Lever/Ashby URLs → full board pull |
 | Hiring Cafe (`--volume`) | Needs `APIFY_TOKEN`; skips if unset |
 
 Inventories: `../ats_inventories/` (from ats-scrapers, MIT). Grow boards with

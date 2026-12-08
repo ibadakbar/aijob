@@ -13,7 +13,9 @@ Fixes empty “0 NEW” runs caused by stacking every hard filter at once.
 
 1. **Run this order every vague `/leads` (do not skip to Depth S first):**
    1. **Volume-first:** `python tools/board_scrape.py --limit 30 --since 7d` (or `visa_discover --volume --path-ab --since 14d --new-only --limit 40`). Uses JobSpy + RemoteOK + WWR + **Hiring Cafe** when `APIFY_TOKEN` is in `.env`. Prefer this over LinkedIn-only.
-   2. Light LinkedIn only if volume thin: Path A `-l Remote --remote remote --jobage-minutes 2880` (48h) **cap 8**; Path B 2–3 hubs `--jobage 14` + visa|reloc **cap 8**. Drop agencies.
+   2. **LinkedIn depth** (always after volume, or alone if volume thin): rotate Path A + Path B — do **not** stop at one Remote query.
+      - Path A (remote): 3–4 queries on `-l Remote --remote remote` — stack (React/Next/TS), worldwide/from-anywhere/EOR, visa|reloc, contract/freelance; prefer `--jobage 7` or `--jobage-minutes 10080` (7d), widen to 14d when dry. **Cap 8 per query**, pause ~1.5s between calls.
+      - Path B (sponsor hubs): rotate 3–5 hubs among Berlin, Amsterdam, London, Dublin, Munich, Zurich, Sydney, Melbourne, Auckland, Toronto, Dubai, Stockholm, Singapore, Karachi — query React/Next/TS + (`visa sponsorship` OR relocation OR `will sponsor`), `--jobage 14`, **no** `--remote`, **cap 6** each. Drop agencies / staffing mills.
    3. WebSearch owned ATS only (Ashby/GH/Lever/Teamtailor/Personio/Workable) — Path A/B eligibility terms
    4. Contact ladder on every elig-pass before marking fail
    5. **Weekly inventory:** `python tools/harvest_boards.py --ats greenhouse,ashby,lever,smartrecruiters --limit 40 --write` (new ATS slugs; do not re-scrape the same 12 boards forever)

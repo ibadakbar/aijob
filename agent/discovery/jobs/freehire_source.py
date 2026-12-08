@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from agent.activity_log import scrape_done, scrape_start
 from agent.discovery.jobs.query_packs import QueryPack
+from job_scraper.engine.markets import NON_TARGET_NAMES, SUPPORTED_COUNTRIES
 
 ROOT = Path(__file__).resolve().parents[3]
 CLI = ROOT / ".agents" / "skills" / "freehire-search" / "cli" / "src" / "cli.ts"
@@ -23,28 +24,10 @@ AGENT_SEARCH = "/api/v1/agent/jobs/search"
 LEAN_SEARCH = "/api/v1/jobs/search"
 UA = "ai-job-search/1.0 (freehire-python; +https://github.com/ibadakbar/aijob)"
 
+# ISO → display (for Excel country column) — targets + known non-targets.
 _ISO_NAME = {
-    "de": "Germany",
-    "nl": "Netherlands",
-    "gb": "United Kingdom",
-    "ie": "Ireland",
-    "us": "United States",
-    "ca": "Canada",
-    "au": "Australia",
-    "nz": "New Zealand",
-    "se": "Sweden",
-    "dk": "Denmark",
-    "fi": "Finland",
-    "no": "Norway",
-    "be": "Belgium",
-    "ch": "Switzerland",
-    "cz": "Czechia",
-    "ae": "UAE",
-    "sa": "Saudi Arabia",
-    "qa": "Qatar",
-    "pk": "Pakistan",
-    "sg": "Singapore",
-    "in": "India",
+    **{k.lower(): v for k, v in NON_TARGET_NAMES.items()},
+    **{m.iso.lower(): m.name for m in SUPPORTED_COUNTRIES},
 }
 
 
@@ -348,13 +331,19 @@ def _normalize_hit(hit: dict[str, Any], pack: QueryPack) -> dict[str, Any]:
     countries = hit.get("countries") or []
     country = ""
     if isinstance(countries, list) and countries:
-        code = str(countries[0]).lower()
-        country = _ISO_NAME.get(code, code.upper())
-        for c in countries:
-            cl = str(c).lower()
-            if cl != "in":
-                country = _ISO_NAME.get(cl, cl.upper())
-                break
+        from job_scraper.engine.location import canonical_country
+
+        codes = [str(c).strip() for c in countries if str(c).strip()]
+        if len(codes) > 1:
+            # Several countries: one canonical label ("Multiple", a region, or
+            # the one non-India country), never just the first code in the list
+            non_in = [c for c in codes if c.lower() != "in"]
+            if len(non_in) == 1:
+                country = _ISO_NAME.get(non_in[0].lower(), non_in[0].upper())
+            else:
+                country = canonical_country(",".join(non_in or codes), str(hit.get("location") or "")) or "Multiple"
+        elif codes:
+            country = _ISO_NAME.get(codes[0].lower(), codes[0].upper())
     company = hit.get("company")
     if isinstance(company, dict):
         company = company.get("name") or company.get("slug") or ""

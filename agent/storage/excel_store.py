@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import time
 from datetime import date, datetime
@@ -96,6 +97,22 @@ ALL_OPPORTUNITIES_COLUMNS = [
 
 # Manual fields preserved on upsert
 PRESERVE_ON_UPDATE = ("Status", "Notes", "Next Action")
+# Machine-written Next Action values: refreshed on update, never "preserved"
+_FIT_LABEL = re.compile(r"\(fit \d(?:\.\d)?/5\)|^contact_tier_[ABC]$")
+# Contact fields: never overwrite a filled value with a blank one on update
+# (a later hunter pass without a contact must not erase one found earlier).
+KEEP_IF_NEW_BLANK = (
+    "Contact Name",
+    "Contact Position",
+    "Contact Email",
+    "Contact Phone",
+    "WhatsApp",
+    "Email Status",
+    "LinkedIn URL",
+    "Company Website",
+    "Country",
+    "Posted Date",
+)
 
 # Contact fields: never overwrite a filled value with a blank one on update
 # (a later hunter pass without a contact must not erase one found earlier).
@@ -805,6 +822,9 @@ class ExcelStore:
                 for col_name in PRESERVE_ON_UPDATE:
                     col = headers.index(col_name) + 1
                     existing = ws.cell(row_idx, col).value
+                    # An automatic fit label ("Apply (fit 4.2/5)") is refreshed, not preserved
+                    if col_name == "Next Action" and _FIT_LABEL.search(str(existing or "")):
+                        continue
                     if existing not in (None, ""):
                         idx = ALL_OPPORTUNITIES_COLUMNS.index(col_name)
                         values[idx] = existing
@@ -829,6 +849,19 @@ class ExcelStore:
                     values[disc_idx] = now_discovered()
                 else:
                     values[disc_idx] = to_discovered_str(values[disc_idx])
+                for col_name in KEEP_IF_NEW_BLANK:
+                    if col_name not in headers:
+                        continue
+                    idx = ALL_OPPORTUNITIES_COLUMNS.index(col_name)
+                    if values[idx] in (None, ""):
+                        existing = ws.cell(row_idx, headers.index(col_name) + 1).value
+                        if existing not in (None, ""):
+                            values[idx] = existing
+                # a kept email keeps its status too (status blank/NOT_FOUND would mislead)
+                es_idx = ALL_OPPORTUNITIES_COLUMNS.index("Email Status")
+                em_idx = ALL_OPPORTUNITIES_COLUMNS.index("Contact Email")
+                if values[em_idx] and values[es_idx] in (None, "", "NOT_FOUND"):
+                    values[es_idx] = "PUBLIC_UNVERIFIED"
                 for c, val in enumerate(values, start=1):
                     cell = ws.cell(row_idx, c)
                     cell.value = val
@@ -1319,6 +1352,65 @@ class ExcelStore:
             )
         self._atomic_save(wb)
         return True
+
+    def bulk_update_fields(
+        self,
+        updates: dict[str, dict[str, Any]],
+        *,
+        backup: bool = True,
+        history_summary: str = "bulk update",
+    ) -> int:
+        """Set columns for many rows by ID in one save. ``updates[id] = {"Status": "expired", ...}``.
+
+        A value for "Notes" is APPENDED (deduped), every other column is replaced.
+        Type sheets are mirrored. Returns the number of rows changed.
+        """
+        if not updates:
+            return 0
+        self.ensure_workbook()
+        if backup:
+            self.backup("pre_bulk_update")
+        lock = self._lock()
+        if lock:
+            with lock:
+                return self._bulk_update_unlocked(updates, history_summary)
+        return self._bulk_update_unlocked(updates, history_summary)
+
+    def _bulk_update_unlocked(self, updates: dict[str, dict[str, Any]], history_summary: str) -> int:
+        wb = load_workbook(self.path)
+        changed = 0
+        sheets = ["All Opportunities"] + [s for s in TYPE_TO_SHEET.values() if s in wb.sheetnames]
+        for sheet in dict.fromkeys(sheets):
+            ws = wb[sheet]
+            headers = [c.value for c in ws[1]]
+            if "ID" not in headers:
+                continue
+            id_col = headers.index("ID") + 1
+            for r in range(2, ws.max_row + 1):
+                oid = str(ws.cell(r, id_col).value or "").strip()
+                fields = updates.get(oid)
+                if not fields:
+                    continue
+                for col_name, val in fields.items():
+                    if col_name not in headers:
+                        continue
+                    cell = ws.cell(r, headers.index(col_name) + 1)
+                    if col_name == "Notes":
+                        prev = str(cell.value or "")
+                        tag = str(val or "").strip()
+                        if tag and tag not in prev:
+                            cell.value = (prev + " " + tag).strip()[:2000]
+                    else:
+                        cell.value = val
+                if sheet == "All Opportunities":
+                    changed += 1
+        if changed and "Discovery History" in wb.sheetnames:
+            hist = wb["Discovery History"]
+            for oid, fields in updates.items():
+                hist.append([now_iso(), oid, str(fields.get("Status") or "updated"), history_summary, "rescreen"])
+        self._refresh_statistics(wb)
+        self._atomic_save(wb)
+        return changed
 
     def get_statistics(self) -> dict[str, Any]:
         self.ensure_workbook()

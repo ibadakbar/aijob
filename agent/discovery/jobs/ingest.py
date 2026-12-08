@@ -6,6 +6,8 @@ Approaches (rotated each cycle):
   3. Google dorks (site: LinkedIn/Indeed/ATS) — any profession
   4. visa_discover ATS+Arbeitnow+RemoteOK — software profiles only
   5. visa_discover --volume / board_scrape — software volume only
+  6. LinkedIn depth (Path A remote + Path B sponsor hubs) — software profiles only
+  7. employer-registry sweep, country boards, hiring posts — every cycle
 
 Never blocks the agent loop on a single 15-minute legacy scrape.
 """
@@ -169,12 +171,20 @@ def _visa_discover(
         cmd.extend(["--sources", sources])
     if volume:
         cmd.append("--volume")
+    from agent.net_health import breaker
+
+    name = f"visa_{tag}"
+    if not breaker.allow(name):
+        scrape_done(name, error="paused after repeated failures (cool-down)")
+        return []
     try:
         rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
-        scrape_done(f"visa_{tag}", hits=len(rows), samples=rows)
+        breaker.ok(name)
+        scrape_done(name, hits=len(rows), samples=rows)
         return rows
     except Exception as exc:  # noqa: BLE001
-        scrape_done(f"visa_{tag}", error=str(exc))
+        breaker.fail(name, exc)
+        scrape_done(name, error=str(exc))
         raise
 
 
@@ -198,11 +208,18 @@ def _board_scrape(*, limit: int, since: str, timeout: int) -> list[dict[str, Any
         "--scrape-hits",
         str(out_path),
     ]
+    from agent.net_health import breaker
+
+    if not breaker.allow("board_scrape"):
+        scrape_done("board_scrape", error="paused after repeated failures (cool-down)")
+        return []
     try:
         rows = _run_cmd(cmd, out_path=out_path, timeout=timeout)
+        breaker.ok("board_scrape")
         scrape_done("board_scrape", hits=len(rows), samples=rows)
         return rows
     except Exception as exc:  # noqa: BLE001
+        breaker.fail("board_scrape", exc)
         scrape_done("board_scrape", error=str(exc))
         raise
 
@@ -331,10 +348,14 @@ def _enrich_path_hints(job: dict[str, Any]) -> dict[str, Any]:
         job["sponsorship"] = sp
         job["path"] = job.get("path") or "A"
         job["workplace"] = job.get("workplace") or "remote"
-    # Pakistan-local keep path
+    # Pakistan-local keep path (any workplace mode)
+    from job_scraper.engine.markets import LOCAL_ANY_MODE_COUNTRIES
+
     country = str(job.get("country") or "").casefold()
     loc = str(job.get("location") or "").casefold()
-    if country in ("pakistan", "pk") or "karachi" in loc or "pakistan" in loc:
+    if "PK" in LOCAL_ANY_MODE_COUNTRIES and (
+        country in ("pakistan", "pk") or "karachi" in loc or "pakistan" in loc
+    ):
         job["path"] = job.get("path") or "PK"
         job["country"] = job.get("country") or "Pakistan"
     return job
@@ -385,7 +406,7 @@ def job_dict_to_record(job: dict[str, Any]) -> OpportunityRecord:
         opportunity_type="job",
         company=company,
         role_or_title=title,
-        description=str(job.get("description") or "")[:2000],
+        description=str(job.get("description") or "")[:6000],
         required_skills=skills_s,
         country=str(job.get("country") or ""),
         location=str(job.get("location") or ""),
@@ -406,7 +427,62 @@ def job_dict_to_record(job: dict[str, Any]) -> OpportunityRecord:
         sponsorship_class=sclass,
         skill_score=skill,
     )
+    # Contacts printed in the listing itself (hiring posts: "send your CV to x@gmail.com")
+    if job.get("contact_email"):
+        rec.contact_email = str(job["contact_email"])
+        rec.email_status = "PUBLIC_UNVERIFIED"
+    for key in ("contact_phone", "contact_whatsapp", "contact_name", "company_website"):
+        if job.get(key) and hasattr(rec, key):
+            setattr(rec, key, str(job[key]))
     return score_job(rec)
+
+
+def _hiring_posts_config() -> dict[str, Any]:
+    """engines.jobs.hiring_posts from agent/config/default.yaml (defaults: all on)."""
+    try:
+        import yaml
+
+        cfg = yaml.safe_load((ROOT / "agent" / "config" / "default.yaml").read_text(encoding="utf-8")) or {}
+        hp = ((cfg.get("engines") or {}).get("jobs") or {}).get("hiring_posts")
+        return hp if isinstance(hp, dict) else {"enabled": bool(hp) if hp is not None else True}
+    except Exception:  # noqa: BLE001
+        return {"enabled": True}
+
+
+def _quality_config(key: str) -> dict[str, Any]:
+    """quality.<key> from agent/config/default.yaml ({} when missing)."""
+    try:
+        import yaml
+
+        cfg = yaml.safe_load((ROOT / "agent" / "config" / "default.yaml").read_text(encoding="utf-8")) or {}
+        val = (cfg.get("quality") or {}).get(key)
+        return dict(val) if isinstance(val, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _registry_sweep(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Read the next slice of the employer registry (career-ops boards, CC BY 4.0)."""
+    from agent.profile.loader import get_active_profile
+    from agent.profile.workspace import workspace_dir
+    from agent.quality.screening import TitleFilter
+    from job_scraper.engine.pipeline import load_boards
+    from job_scraper.engine.registry import sweep
+
+    tf = TitleFilter.from_profile(get_active_profile())
+
+    def title_ok(title: str) -> bool:
+        return tf.verdict(title)[0]
+
+    return sweep(
+        state_path=workspace_dir() / "tmp" / "registry_state.json",
+        boards_per_cycle=int(cfg.get("boards_per_cycle", 250)),
+        workers=int(cfg.get("workers", 8)),
+        dead_recheck_days=int(cfg.get("dead_recheck_days", 30)),
+        empty_recheck_days=int(cfg.get("empty_recheck_days", 7)),
+        title_ok=title_ok,
+        curated=load_boards(),
+    )
 
 
 def _dedupe_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -448,6 +524,7 @@ def _run_freehire_packs(
                 "total": fr.get("total_available", 0),
                 "error": fr.get("error"),
                 "approach": pack.approach,
+                "page": page,
             }
             if fr.get("ok"):
                 all_jobs.extend(fr.get("jobs") or [])
@@ -551,6 +628,9 @@ def run_job_discovery(
     visa_volume_timeout: int = 420,
     board_timeout: int = 300,
     force_volume: bool | None = None,
+    linkedin_depth: bool = True,
+    linkedin_max_queries: int = 6,
+    linkedin_timeout: int = 60,
 ) -> dict[str, Any]:
     """Intelligent multi-approach discovery with auto-improve when finds dry up.
 
@@ -724,6 +804,107 @@ def run_job_discovery(
             strategy_results["google_dork"] = {"ok": False, "error": str(exc)}
             store.record_source_run("google_dork", success=False, error=str(exc))
 
+    # --- Strategy 1d: LinkedIn depth (Path A remote + Path B hubs; software profiles) ---
+    if linkedin_depth and is_software_profile:
+        strategies_run.append("linkedin_depth")
+        try:
+            from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
+
+            li_res = run_linkedin_depth(
+                cycle=cycle,
+                dry_streak=dry_streak,
+                max_queries=linkedin_max_queries
+                + (2 if dry_streak >= 1 else 0)
+                + (2 if dry_streak >= 2 else 0),
+                path_a_n=3 if dry_streak == 0 else 4,
+                path_b_n=3 if dry_streak == 0 else 4,
+                timeout=linkedin_timeout,
+            )
+            li_jobs = list(li_res.get("jobs") or [])
+            for j in li_jobs:
+                j.setdefault("source", j.get("source") or "linkedin")
+                j["approach"] = j.get("approach") or "linkedin_depth"
+            all_jobs.extend(li_jobs)
+            strategy_results["linkedin_depth"] = {
+                "ok": bool(li_res.get("ok")),
+                "hits": len(li_jobs),
+                "queries": li_res.get("queries") or [],
+                "skipped": li_res.get("skipped"),
+                "per_query": li_res.get("per_query") or {},
+            }
+            store.record_search_query(
+                query_id="linkedin_depth",
+                engine="linkedin",
+                query_text=" | ".join(str(q) for q in (li_res.get("queries") or [])[:4])[:240],
+                hits=len(li_jobs),
+                new_hits=0,
+                notes=f"path A+B depth dry={dry_streak}",
+            )
+            note(f"LinkedIn depth → {len(li_jobs)} jobs")
+            log.info("linkedin_depth → %s jobs", len(li_jobs))
+        except Exception as exc:  # noqa: BLE001
+            note(f"LinkedIn depth failed: {str(exc)[:200]}")
+            log.warning("linkedin_depth failed: %s", exc)
+            strategy_results["linkedin_depth"] = {"ok": False, "error": str(exc)}
+    else:
+        strategy_results["linkedin_depth"] = {"ok": True, "skipped": True, "reason": "disabled_or_non_software"}
+
+    # --- Strategy 1e: optional AI listing assist (needs API key) ---
+    # AI suggests queries + filters real search hits; never invents URLs.
+    try:
+        from agent.discovery.jobs.ai_listings import ai_enabled, run_ai_listing_assist
+        from agent.profile.loader import get_active_profile
+
+        if ai_enabled():
+            strategies_run.append("ai_listings")
+            try:
+                from agent.discovery.jobs.ai_listings import ai_provider_label
+
+                note(f"AI listings starting ({ai_provider_label()}) — watch Logs for Gemini steps")
+                ai_res = run_ai_listing_assist(
+                    get_active_profile(refresh=True),
+                    limit=max(limit, 20),
+                    max_queries=8,
+                )
+                ai_jobs = list(ai_res.get("hits") or [])
+                for j in ai_jobs:
+                    j.setdefault("source", "ai_listings")
+                    j["approach"] = "ai_listings"
+                all_jobs.extend(ai_jobs)
+                strategy_results["ai_listings"] = {
+                    "ok": bool(ai_res.get("ok")),
+                    "hits": len(ai_jobs),
+                    "queries": ai_res.get("queries") or [],
+                    "provider": ai_res.get("provider"),
+                }
+                note(
+                    f"AI listings → {len(ai_jobs)} hits via {ai_res.get('provider') or 'AI'} "
+                    f"(queries={len(ai_res.get('queries') or [])}, "
+                    f"raw_search={ai_res.get('raw_search_hits', 0)})"
+                )
+                log.info("ai_listings → %s jobs", len(ai_jobs))
+                store.record_search_query(
+                    query_id="ai_listings",
+                    engine="ai_assist",
+                    query_text=" | ".join(str(q) for q in (ai_res.get("queries") or [])[:3])[:240],
+                    hits=len(ai_jobs),
+                    new_hits=0,
+                    notes=f"provider={ai_res.get('provider')}; real URLs only",
+                )
+            except Exception as exc:  # noqa: BLE001
+                note(f"AI listings failed: {str(exc)[:200]}")
+                log.warning("ai_listings failed: %s", exc)
+                strategy_results["ai_listings"] = {"ok": False, "error": str(exc)}
+        else:
+            note("AI listings skipped — no GEMINI_API_KEY / OPENAI_API_KEY in .env")
+            strategy_results["ai_listings"] = {
+                "ok": True,
+                "skipped": True,
+                "reason": "no_api_key",
+            }
+    except Exception as exc:  # noqa: BLE001
+        log.debug("ai_listings unavailable: %s", exc)
+
     # --- Strategy 2: visa_discover fast (software profiles only) ---
     if is_software_profile:
         strategies_run.append("visa_fast")
@@ -734,7 +915,7 @@ def run_job_discovery(
                 volume=False,
                 timeout=visa_fast_timeout,
                 tag="fast",
-                sources="arbeitnow,landingjobs,remoteok",
+                sources="arbeitnow,landingjobs,remoteok,himalayas,jobicy",
             )
             for j in fast_jobs:
                 j.setdefault("source", j.get("source") or "visa_fast")
@@ -764,7 +945,10 @@ def run_job_discovery(
             vol_timeout = visa_volume_timeout
             use_full_volume = True
             if dry_streak >= 1:
-                vol_sources = "arbeitnow,remoteok,weworkremotely,landingjobs"
+                vol_sources = (
+                    "arbeitnow,remoteok,weworkremotely,landingjobs,"
+                    "himalayas,jobicy,workingnomads,hackernews_whoishiring"
+                )
                 vol_timeout = min(visa_volume_timeout, 300)
                 use_full_volume = False
             vol_jobs = _visa_discover(
@@ -804,6 +988,45 @@ def run_job_discovery(
         except Exception as exc:  # noqa: BLE001
             log.warning("board_light failed: %s", exc)
             strategy_results["board_light"] = {"ok": False, "error": str(exc)}
+
+    # --- Strategy: employer-registry sweep (rotating slice of ~29k ATS boards) ---
+    reg_cfg = _quality_config("registry_sweep")
+    if is_software_profile and reg_cfg.get("enabled", True):
+        strategies_run.append("registry_sweep")
+        scrape_start("registry_sweep", note=f"boards_per_cycle={reg_cfg.get('boards_per_cycle', 250)}")
+        try:
+            reg = _registry_sweep(reg_cfg)
+            reg_jobs = list(reg.get("jobs") or [])
+            for j in reg_jobs:
+                j.setdefault("source", "registry_sweep")
+                j["approach"] = "registry_sweep"
+            all_jobs.extend(reg_jobs)
+            strategy_results["registry_sweep"] = {"ok": True, "hits": len(reg_jobs), **(reg.get("meta") or {})}
+            scrape_done("registry_sweep", hits=len(reg_jobs), samples=reg_jobs)
+            note(f"Registry sweep → {len(reg_jobs)} jobs {reg.get('meta') or ''}")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("registry_sweep failed: %s", exc)
+            scrape_done("registry_sweep", error=str(exc))
+            strategy_results["registry_sweep"] = {"ok": False, "error": str(exc)}
+
+    # --- Strategy: 'We are hiring' social posts with a published email/phone ---
+    # LinkedIn posts via free search (no login), Telegram channels, Mastodon, Bluesky
+    hp_cfg = _hiring_posts_config()
+    if hp_cfg.get("enabled", True):
+        strategies_run.append("hiring_posts")
+        scrape_start("hiring_posts", note="LinkedIn posts (search) + Telegram + Mastodon + Bluesky")
+        try:
+            from agent.discovery.jobs.hiring_posts import find_hiring_posts
+
+            hp = find_hiring_posts(config=hp_cfg, cursor=cycle)
+            hp_jobs = list(hp.get("jobs") or [])
+            all_jobs.extend(hp_jobs)
+            strategy_results["hiring_posts"] = {"ok": True, "hits": len(hp_jobs), "per_source": hp.get("per_source")}
+            scrape_done("hiring_posts", hits=len(hp_jobs), samples=hp_jobs)
+            note(f"Hiring posts → {len(hp_jobs)} with email/phone {hp.get('per_source') or ''}")
+        except Exception as exc:  # noqa: BLE001
+            scrape_done("hiring_posts", error=str(exc))
+            strategy_results["hiring_posts"] = {"ok": False, "error": str(exc)}
 
     note(f"jobs raw pool={len(all_jobs)} before gate (strategies={strategies_run})")
     jobs, gated, result = _gate_and_upsert(
@@ -869,7 +1092,10 @@ def run_job_discovery(
                     volume=False,
                     timeout=visa_fast_timeout,
                     tag="fast_esc",
-                    sources="arbeitnow,landingjobs,remoteok,weworkremotely",
+                    sources=(
+                        "arbeitnow,landingjobs,remoteok,weworkremotely,"
+                        "himalayas,jobicy,workingnomads,hackernews_whoishiring"
+                    ),
                 )
                 for j in more:
                     j.setdefault("source", j.get("source") or "visa_fast_escalate")
@@ -880,6 +1106,40 @@ def run_job_discovery(
             except Exception as exc:  # noqa: BLE001
                 log.warning("visa_fast_escalate failed: %s", exc)
                 strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
+
+        # LinkedIn deeper slice on same-cycle 0-NEW escalation
+        if linkedin_depth and is_software_profile:
+            strategies_run.append("linkedin_depth_escalate")
+            try:
+                from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
+
+                li_more = run_linkedin_depth(
+                    cycle=cycle + 17,
+                    dry_streak=max(dry_streak, 2),
+                    max_queries=min(10, linkedin_max_queries + 4),
+                    path_a_n=4,
+                    path_b_n=5,
+                    timeout=linkedin_timeout,
+                )
+                for j in li_more.get("jobs") or []:
+                    j.setdefault("source", j.get("source") or "linkedin")
+                    j["approach"] = "linkedin_escalate"
+                all_jobs.extend(li_more.get("jobs") or [])
+                strategy_results["linkedin_depth_escalate"] = {
+                    "ok": True,
+                    "hits": len(li_more.get("jobs") or []),
+                    "queries": li_more.get("queries") or [],
+                }
+                log.info(
+                    "linkedin_depth_escalate → %s jobs",
+                    len(li_more.get("jobs") or []),
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("linkedin_depth_escalate failed: %s", exc)
+                strategy_results["linkedin_depth_escalate"] = {
+                    "ok": False,
+                    "error": str(exc),
+                }
 
         jobs, gated, result = _gate_and_upsert(
             store,

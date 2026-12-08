@@ -1,6 +1,7 @@
 """Geography hard filters for opportunity discovery.
 
 - Drop India-based / India-primary listings (user preference).
+- Drop listings tied to BLOCKED_COUNTRIES (Brazil), remote included.
 - Target markets include New Zealand and other profile geos.
 """
 
@@ -10,32 +11,18 @@ import re
 from typing import Iterable
 
 from agent.models.opportunity import OpportunityRecord
-
-# Default market hints; active profile.markets / exclude_markets override at runtime
-TARGET_MARKETS: tuple[str, ...] = (
-    "Germany",
-    "Netherlands",
-    "United Kingdom",
-    "Ireland",
-    "Australia",
-    "New Zealand",
-    "Canada",
-    "United States",
-    "Sweden",
-    "Finland",
-    "Denmark",
-    "Norway",
-    "Belgium",
-    "Czechia",
-    "Singapore",
-    "UAE",
-    "Saudi Arabia",
-    "Qatar",
-    "Switzerland",
-    "Pakistan",
-    "Europe",
-    "Worldwide remote",
+from job_scraper.engine.markets import (
+    BLOCKED_COUNTRIES,
+    NON_TARGET_COUNTRIES,
+    REMOTE_REGIONS,
+    SUPPORTED_MARKET_NAMES,
+    country_code,
+    country_name,
+    find_target_country,
 )
+
+# Markets the agent should hunt into — job_scraper/engine/markets.py is the source of truth.
+TARGET_MARKETS: tuple[str, ...] = SUPPORTED_MARKET_NAMES
 
 # India + common city / region markers (word-boundary safe)
 _INDIA_MARKERS = re.compile(
@@ -105,6 +92,37 @@ def is_india_listing(rec: OpportunityRecord) -> bool:
     return False
 
 
+_WORLDWIDE_LOC = re.compile(
+    r"(?i)\b(worldwide|anywhere|global(?:ly)?|world[\s-]?wide|international|emea|europe)\b"
+)
+_BLOCKED_PATTERNS: dict[str, re.Pattern[str]] = {
+    iso: re.compile(
+        r"(?i)(?<![a-z])(" + "|".join(re.escape(m) for m in NON_TARGET_COUNTRIES.get(iso, ())) + r")(?![a-z])"
+    )
+    for iso in BLOCKED_COUNTRIES
+    if NON_TARGET_COUNTRIES.get(iso)
+}
+
+
+def blocked_country(rec: OpportunityRecord) -> str:
+    """ISO of a hard-blocked country (e.g. Brazil) the listing is tied to, else "".
+
+    Blocked when the country field or location points at a blocked country and
+    the location names no supported country and no worldwide / Europe / EMEA
+    reach. So "São Paulo, Brazil" or "Brazil, Argentina, Mexico" drop, while
+    "New York, USA; São Paulo, Brazil" stays (the US is a supported market).
+    """
+    loc = str(rec.location or "")
+    field_iso = country_code(str(rec.country or "")) or ""
+    for iso, pat in _BLOCKED_PATTERNS.items():
+        if field_iso != iso and not pat.search(loc):
+            continue
+        if find_target_country(loc) or _WORLDWIDE_LOC.search(loc):
+            continue
+        return iso
+    return ""
+
+
 def geo_drop_reason(rec: OpportunityRecord) -> str:
     """Return drop reason if geo-blocked, else empty string.
 
@@ -125,6 +143,9 @@ def geo_drop_reason(rec: OpportunityRecord) -> str:
     for ex in exclude_l:
         if ex and ex != "india" and len(ex) > 2 and ex in blob:
             return f"blocked_geo_{ex}"
+    iso = blocked_country(rec)
+    if iso:
+        return f"blocked_geo_{country_name(iso).lower().replace(' ', '_')}"
     return ""
 
 
@@ -139,9 +160,10 @@ def markets_prompt_fragment(markets: Iterable[str] | None = None) -> str:
         not in (
             "Europe",
             "Worldwide remote",
+            *REMOTE_REGIONS,
         )
     ]
-    joined = ", ".join(focus[:14])
+    joined = ", ".join(focus)
     return (
         f"Target markets: {joined} (and remote-international into those). "
         "Exclude India / India-only / Bangalore / Mumbai / Hyderabad roles."
