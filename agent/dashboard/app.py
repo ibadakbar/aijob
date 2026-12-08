@@ -332,6 +332,15 @@ else:
 
 
 def _run_start_continuous() -> None:
+    from agent.profile.phone import is_phone_slug
+
+    if not is_phone_slug(get_session_slug()):
+        # The number keeps this user's profile + listings saved (Supabase); ask for it first
+        st.warning(
+            "**Enter your mobile number first** — open **My Agent Setup** (Step 1). "
+            "Your profile, CV and listings are saved under it."
+        )
+        return
     stages: list[str] = []
 
     def _cb(stage: str, extra: dict) -> None:
@@ -1204,6 +1213,19 @@ elif page == "Settings":
     st.write("Backups:", ROOT / "backups")
     st.write("Open-site guide:", ROOT / "README_OPEN.md")
     st.write("Profile template JSON:", ROOT / "data" / "profile_template.json")
-    st.write("No login — anyone opens the URL, picks a nickname, uploads docs, hunts.")
+    st.write("No login — each visitor enters their mobile number, uploads docs, hunts.")
     st.write("Existing `/scrape` and `/leads` workflows are unchanged.")
-    st.write("Agent Excel store is per-workspace under data/workspaces/<nickname>/.")
+    st.write("Agent Excel store is per-workspace under data/workspaces/m-<number>/.")
+    st.markdown("#### Cloud backup (Supabase)")
+    from agent.storage import supabase_sync
+
+    _cs = supabase_sync.status()
+    if _cs["enabled"]:
+        st.success(f"ON · bucket `{_cs['bucket']}` · {_cs['url']}")
+        if st.button("Back up my workspace now", key="supabase_push_now"):
+            st.write(supabase_sync.push_now(get_session_slug()))
+    else:
+        st.warning(
+            "OFF — add SUPABASE_URL and SUPABASE_SECRET_KEY to Streamlit Secrets. "
+            "Without it, listings are lost when the hosted app restarts."
+        )

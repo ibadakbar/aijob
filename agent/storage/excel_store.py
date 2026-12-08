@@ -240,6 +240,16 @@ def _record_to_values(rec: OpportunityRecord) -> list[Any]:
     return [d.get(k, "") for k in mapping]
 
 
+def _cloud_saved(path: Path) -> None:
+    """Queue a Supabase backup of the workspace this workbook belongs to (no-op if not set up)."""
+    try:
+        from agent.storage.supabase_sync import notify_saved
+
+        notify_saved(path)
+    except Exception:  # noqa: BLE001 — cloud backup must never break a save
+        pass
+
+
 class ExcelStore:
     """Thread-safe-ish Excel workbook store with atomic replace + backups."""
 
@@ -684,6 +694,7 @@ class ExcelStore:
                         time.sleep(0.4 * attempt)
                         continue
                 tmp.replace(self.path)
+                _cloud_saved(self.path)
                 return
             except PermissionError:
                 time.sleep(0.5 * attempt)

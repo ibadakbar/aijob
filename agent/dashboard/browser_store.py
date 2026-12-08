@@ -182,6 +182,13 @@ def restore_pack(pack: dict[str, Any]) -> dict[str, Any]:
 def persist_to_browser(*, reason: str = "save") -> None:
     """Push current workspace pack into browser localStorage."""
     pack = build_pack()
+    # Also back the workspace up to Supabase (uploads / removed documents)
+    try:
+        from agent.storage.supabase_sync import schedule_push
+
+        schedule_push(str(pack.get("slug") or ""))
+    except Exception:  # noqa: BLE001
+        pass
     # Unique-ish key so Streamlit re-runs the write after each change
     n = int(st.session_state.get("_ujfa_ls_write_n", 0)) + 1
     st.session_state["_ujfa_ls_write_n"] = n

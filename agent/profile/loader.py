@@ -102,6 +102,12 @@ def save_profile(profile: UserProfile, *, slug: str | None = None) -> Path:
         _CACHE_MTIME[slug] = path.stat().st_mtime
     except OSError:
         _CACHE_MTIME[slug] = 0.0
+    try:
+        from agent.storage.supabase_sync import schedule_push
+
+        schedule_push(slug)
+    except Exception:  # noqa: BLE001 — cloud backup must never break a save
+        pass
     return path
 
 

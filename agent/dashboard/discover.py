@@ -223,6 +223,12 @@ def run_inline_discovery(
         if added == 0 and kept == 0:
             reason = empty_hunt_guidance(visa_on=visa_on, looking_for=looking)
         _prog("writing_excel", added=added, kept=kept)
+        try:
+            from agent.storage.supabase_sync import push_now
+
+            push_now(target)  # save this round's listings to Supabase right away
+        except Exception:  # noqa: BLE001
+            pass
         _prog("done", added=added, kept=kept)
         ok = not errors or bool(added or kept)
         return {

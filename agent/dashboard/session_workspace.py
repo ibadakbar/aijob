@@ -9,6 +9,18 @@ import streamlit as st
 _SESSION_KEY = "workspace_slug"
 
 
+def _restore(slug: str) -> None:
+    """Bring this workspace's saved files back from Supabase (once per server process)."""
+    if not slug or slug == "default" or slug.startswith("guest-"):
+        return  # brand-new visitors have nothing saved yet
+    try:
+        from agent.storage.supabase_sync import ensure_restored
+
+        ensure_restored(slug)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def get_session_slug() -> str:
     """UI source of truth for this browser tab.
 
@@ -24,6 +36,7 @@ def get_session_slug() -> str:
 
     raw = st.session_state.get(_SESSION_KEY)
     if isinstance(raw, str) and raw.strip():
+        _restore(slugify(raw))
         return bind_request_workspace(raw)
 
     try:
@@ -32,6 +45,7 @@ def get_session_slug() -> str:
             qp = qp[0] if qp else ""
         if isinstance(qp, str) and qp.strip():
             slug = slugify(qp)
+            _restore(slug)
             st.session_state[_SESSION_KEY] = slug
             return bind_request_workspace(slug)
     except Exception:  # noqa: BLE001
@@ -77,6 +91,7 @@ def set_session_slug(nickname: str, *, sync_disk_active: bool = True) -> str:
     slug = slugify(nickname)
     workspace_dir(slug)
     bind_request_workspace(slug)
+    _restore(slug)  # before ensure_profile, which would write an empty profile
     ensure_profile(slug)
     st.session_state[_SESSION_KEY] = slug
     try:

@@ -1,4 +1,4 @@
-"""Single-page My Agent Setup — nickname, upload, profile form, hunt together."""
+"""Single-page My Agent Setup — mobile number, upload, profile form, hunt together."""
 
 from __future__ import annotations
 
@@ -185,7 +185,7 @@ def _render_confidence_preview(confidence: dict) -> None:
 
 
 def render_my_agent_setup() -> None:
-    """One page: nickname + upload + form + hunt (no step wizard)."""
+    """One page: mobile number + upload + form + hunt (no step wizard)."""
     from agent.dashboard.browser_store import persist_to_browser
     from agent.dashboard.discover import hunt_mode_label, is_streamlit_cloud
 
@@ -201,8 +201,8 @@ def render_my_agent_setup() -> None:
 
     st.subheader("My Agent Setup")
     st.success(
-        "**Any profession:** nickname → upload CV → edit Looking-for / titles → "
-        "**Start hunting**. Listings are scraped for *your* profile only."
+        "**Any profession:** mobile number → upload CV → edit Looking-for / titles → "
+        "**Start**. Listings are found for *your* profile only and saved under your number."
     )
     mode = hunt_mode_label()
     if is_streamlit_cloud():
@@ -225,23 +225,12 @@ def render_my_agent_setup() -> None:
 
     p = get_profile(get_session_slug(), refresh=True)
 
-    # ----- Workspace -----
-    st.markdown("### Workspace (nickname)")
-    st.caption("No login. Nickname keeps your Excel/listings separate from other visitors.")
-    active = get_session_slug()
-    c1, c2 = st.columns([3, 1])
-    nick = c1.text_input(
-        "Nickname",
-        value=active,
-        key="setup_ws_nick",
-        placeholder="e.g. ifra  or  sara_nurse",
-    )
-    if c2.button("Switch", key="setup_ws_switch"):
-        set_session_slug(nick, sync_disk_active=True)
-        persist_to_browser(reason="switch")
-        st.session_state.pop("_ujfa_ls_restored_shown", None)
-        st.rerun()
-    st.caption(f"Your files: `data/workspaces/{get_session_slug()}/`")
+    # ----- Step 1: mobile number (workspace id) -----
+    from agent.dashboard.phone_gate import render_phone_gate
+
+    if not render_phone_gate():
+        return  # profile, CV and Start come after the number
+    p = get_profile(get_session_slug(), refresh=True)
 
     st.divider()
 
