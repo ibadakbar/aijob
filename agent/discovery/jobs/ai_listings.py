@@ -259,7 +259,8 @@ def suggest_search_queries(profile: Any, *, n: int = 6) -> list[str]:
     prompt = (
         "Output ONLY a JSON array of "
         f"{n} SHORT job search queries (max 6 words each, no site: operators, "
-        "no quotes) for this person. Example: \"react developer visa sponsorship\". "
+        "no quotes) for this person, built from their own job titles and skills. "
+        "Example shape: \"<job title> visa sponsorship\". "
         "No commentary.\n\n"
         f"{blob[:600]}"
     )
@@ -401,42 +402,66 @@ def structure_hits_with_ai(
     return jobs
 
 
-_FIXED_QUERIES = [
-    "site:boards.greenhouse.io react developer visa sponsorship",
-    "site:jobs.lever.co react developer relocation",
-    "site:jobs.ashbyhq.com next.js engineer remote",
-    "site:linkedin.com/jobs react typescript visa sponsorship",
-    "site:linkedin.com/jobs/view next.js remote worldwide",
-    "site:apply.workable.com react developer visa sponsorship",
-    "site:wellfound.com/jobs react remote visa",
-    "site:remoteok.com react typescript",
-    "site:weworkremotely.com full stack react",
-    "site:remotive.com react next.js",
-    "site:jobs.smartrecruiters.com react developer relocation",
-    "site:careers.*.com frontend react relocation visa sponsorship",
-    "\"visa sponsorship\" \"react\" \"full stack\" engineer hiring",
-    "\"relocation assistance\" \"next.js\" developer job",
-    "\"work from anywhere\" react typescript developer job",
-    "\"remote\" \"worldwide\" \"typescript\" engineer hiring now",
-    "\"we hire globally\" frontend engineer react",
-    "\"employer of record\" remote react developer",
-    "site:news.ycombinator.com \"who is hiring\" react visa",
-    "site:dice.com react developer visa sponsorship",
-    "site:builtin.com react engineer visa sponsorship",
-    "site:germantechjobs.com react relocation",
-    "site:relocate.me react developer",
-    "site:landing.jobs react developer relocation",
-    "site:eu-startups.com OR site:berlinstartupjobs.com react developer visa",
+# Search templates; {role} is filled from the user's own titles / Looking-for.
+_GENERAL_TEMPLATES = [
+    "site:boards.greenhouse.io {role} visa sponsorship",
+    "site:jobs.lever.co {role} relocation",
+    "site:jobs.ashbyhq.com {role} remote",
+    "site:linkedin.com/jobs {role} visa sponsorship",
+    "site:linkedin.com/jobs/view {role} remote worldwide",
+    "site:apply.workable.com {role} visa sponsorship",
+    "site:jobs.smartrecruiters.com {role} relocation",
+    "site:remoteok.com {role}",
+    "site:weworkremotely.com {role}",
+    "site:remotive.com {role}",
+    "site:relocate.me {role}",
+    '"visa sponsorship" "{role}" hiring',
+    '"relocation assistance" "{role}" job',
+    '"work from anywhere" "{role}" job',
+    '"we hire globally" "{role}"',
+    '"employer of record" remote "{role}"',
+]
+# Developer job boards: only for software profiles
+_SOFTWARE_TEMPLATES = [
+    "site:wellfound.com/jobs {role} remote visa",
+    'site:news.ycombinator.com "who is hiring" {role} visa',
+    "site:dice.com {role} visa sponsorship",
+    "site:builtin.com {role} visa sponsorship",
+    "site:germantechjobs.com {role} relocation",
+    "site:landing.jobs {role} relocation",
+    "site:eu-startups.com OR site:berlinstartupjobs.com {role} visa",
 ]
 
 
-def _fixed_queries(n: int) -> list[str]:
-    """Rotate through the fixed free query list so each run uses fresh ones."""
+def profile_queries(profile: Any) -> list[str]:
+    """Every template x role for this profile (empty when the profile has no roles)."""
+    from agent.profile.terms import role_terms
+
+    roles = role_terms(profile, n=3)
+    if not roles:
+        return []
+    templates = list(_GENERAL_TEMPLATES)
+    try:
+        from agent.profile.match import profile_is_software
+
+        if profile_is_software(profile):
+            templates += _SOFTWARE_TEMPLATES
+    except Exception:  # noqa: BLE001
+        pass
+    # Interleave roles so a short slice still covers each role
+    return [t.format(role=r) for t in templates for r in roles]
+
+
+def _fixed_queries(n: int, profile: Any = None) -> list[str]:
+    """Rotate through this profile's query list so each run uses fresh ones."""
     import time
 
+    pool = profile_queries(profile)
+    if not pool:
+        return []
     n = max(1, int(n))
-    start = (int(time.time() // 1800) * n) % len(_FIXED_QUERIES)
-    return [_FIXED_QUERIES[(start + i) % len(_FIXED_QUERIES)] for i in range(n)]
+    start = (int(time.time() // 1800) * n) % len(pool)
+    return [pool[(start + i) % len(pool)] for i in range(min(n, len(pool)))]
 
 
 def run_ai_listing_assist(
@@ -480,7 +505,7 @@ def run_ai_listing_assist(
             profile = None
 
     # Fixed free queries first (rotating); Gemini only adds a couple extra.
-    queries = _fixed_queries(max_queries)
+    queries = _fixed_queries(max_queries, profile)
     try:
         extra = suggest_search_queries(profile, n=2)
     except Exception:  # noqa: BLE001

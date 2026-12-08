@@ -1,4 +1,4 @@
-"""Deep LinkedIn Jobs search packs (Path A remote + Path B sponsor hubs).
+"""Deep LinkedIn Jobs search packs (Path A remote + Path B sponsor hubs), built from the profile.
 
 Uses the local ``linkedin-search`` Bun CLI (public jobs-guest). Keep volume
 low (LinkedIn ToS). Rotates queries/hubs so each cycle is a depth slice, not
@@ -38,71 +38,6 @@ class LinkedInQuery:
     notes: str = ""
 
 
-# Path A — remote-international / worldwide / stack (fresh)
-PATH_A_QUERIES: list[LinkedInQuery] = [
-    LinkedInQuery(
-        id="li_a_react_worldwide",
-        path="A",
-        query='React OR Next.js TypeScript (worldwide OR "from anywhere" OR "hire globally" OR EOR)',
-        location="Remote",
-        remote="remote",
-        jobage_minutes=10080,  # 7d
-        jobage=None,
-        limit=8,
-        notes="Path A worldwide language",
-    ),
-    LinkedInQuery(
-        id="li_a_fullstack_visa",
-        path="A",
-        query='"Full Stack" OR "Full-Stack" (React OR Next.js) ("visa sponsorship" OR "will sponsor" OR relocation)',
-        location="Remote",
-        remote="remote",
-        jobage=7,
-        limit=8,
-        notes="Path A remote + visa/reloc",
-    ),
-    LinkedInQuery(
-        id="li_a_frontend_saas",
-        path="A",
-        query='"Frontend" OR "Front End" OR SaaS (React OR Next.js OR TypeScript) remote',
-        location="Remote",
-        remote="remote",
-        jobage=7,
-        limit=8,
-        notes="Path A frontend/SaaS",
-    ),
-    LinkedInQuery(
-        id="li_a_senior_next",
-        path="A",
-        query='Senior (React OR Next.js OR TypeScript) ("work from anywhere" OR worldwide OR international)',
-        location="Remote",
-        remote="remote",
-        jobage=14,
-        limit=8,
-        notes="Path A senior + intl",
-    ),
-    LinkedInQuery(
-        id="li_a_contract_react",
-        path="A",
-        query='(React OR Next.js OR TypeScript) (contract OR freelance OR "part-time" OR "part time")',
-        location="Remote",
-        remote="remote",
-        jobage=14,
-        limit=6,
-        notes="Path A contract/PT",
-    ),
-    LinkedInQuery(
-        id="li_a_shopify_mern",
-        path="A",
-        query='(Shopify OR MERN OR "React Native") (React OR TypeScript OR Next.js)',
-        location="Remote",
-        remote="remote",
-        jobage=14,
-        limit=6,
-        notes="Path A secondary stacks",
-    ),
-]
-
 # Path B — hub cities + sponsorship / relocation (no remote-only filter)
 def _hub_id(loc: str) -> str:
     return "li_b_" + re.sub(r"[^a-z0-9]+", "_", loc.split(",")[0].strip().lower()).strip("_")
@@ -111,31 +46,81 @@ def _hub_id(loc: str) -> str:
 # Built from job_scraper/engine/markets.py (one or two hub cities per supported country).
 PATH_B_HUBS: list[tuple[str, str]] = [(loc, _hub_id(loc)) for loc in LINKEDIN_HUBS]
 
-_PATH_B_QUERY = (
-    '(React OR Next.js OR TypeScript OR "Full Stack") '
-    '("visa sponsorship" OR "will sponsor" OR relocation OR "work permit" OR "Blue Card")'
-)
+_SPONSOR_WORDS = '("visa sponsorship" OR "will sponsor" OR relocation OR "work permit" OR "Blue Card")'
 
 
-def _path_b_queries() -> list[LinkedInQuery]:
-    out: list[LinkedInQuery] = []
-    for loc, qid in PATH_B_HUBS:
+def _profile_or_active(profile: Any = None) -> Any:
+    if profile is not None:
+        return profile
+    try:
+        from agent.profile.loader import get_active_profile
+
+        return get_active_profile(refresh=True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def path_a_queries(profile: Any = None) -> list[LinkedInQuery]:
+    """Path A (remote-international) queries built from the user's titles + skills."""
+    from agent.profile.terms import or_query, role_terms, skill_terms
+
+    prof = _profile_or_active(profile)
+    roles = role_terms(prof, n=3)
+    if not roles:
+        return []
+    role_q = or_query(roles)
+    out = [
+        LinkedInQuery(
+            id="li_a_worldwide", path="A", location="Remote", remote="remote",
+            query=f'{role_q} (worldwide OR "from anywhere" OR "hire globally" OR EOR)',
+            jobage_minutes=10080, jobage=None, limit=8, notes="Path A worldwide language",
+        ),
+        LinkedInQuery(
+            id="li_a_visa", path="A", location="Remote", remote="remote",
+            query=f'{role_q} ("visa sponsorship" OR "will sponsor" OR relocation)',
+            jobage=7, limit=8, notes="Path A remote + visa/reloc",
+        ),
+        LinkedInQuery(
+            id="li_a_remote", path="A", location="Remote", remote="remote",
+            query=f"{role_q} remote", jobage=7, limit=8, notes="Path A remote",
+        ),
+        LinkedInQuery(
+            id="li_a_international", path="A", location="Remote", remote="remote",
+            query=f'{role_q} ("work from anywhere" OR worldwide OR international)',
+            jobage=14, limit=8, notes="Path A international",
+        ),
+        LinkedInQuery(
+            id="li_a_contract", path="A", location="Remote", remote="remote",
+            query=f'{role_q} (contract OR freelance OR "part-time" OR "part time")',
+            jobage=14, limit=6, notes="Path A contract/PT",
+        ),
+    ]
+    skills = skill_terms(prof, n=3)
+    if skills:
         out.append(
             LinkedInQuery(
-                id=qid,
-                path="B",
-                query=_PATH_B_QUERY,
-                location=loc,
-                remote=None,
-                jobage=14,
-                limit=6,
-                notes=f"Path B hub {loc}",
+                id="li_a_skills", path="A", location="Remote", remote="remote",
+                query=f"{or_query(skills)} {or_query(roles[:1])}",
+                jobage=14, limit=6, notes="Path A skills",
             )
         )
     return out
 
 
-ALL_DEPTH_QUERIES: list[LinkedInQuery] = PATH_A_QUERIES + _path_b_queries()
+def _path_b_queries(profile: Any = None) -> list[LinkedInQuery]:
+    from agent.profile.terms import or_query, role_terms
+
+    roles = role_terms(_profile_or_active(profile), n=3)
+    if not roles:
+        return []
+    query = f"{or_query(roles)} {_SPONSOR_WORDS}"
+    return [
+        LinkedInQuery(
+            id=qid, path="B", query=query, location=loc, remote=None,
+            jobage=14, limit=6, notes=f"Path B hub {loc}",
+        )
+        for loc, qid in PATH_B_HUBS
+    ]
 
 
 def _bun() -> str:
@@ -158,22 +143,25 @@ def pick_linkedin_queries(
     max_queries: int = 6,
     path_a_n: int = 3,
     path_b_n: int = 3,
+    profile: Any = None,
 ) -> list[LinkedInQuery]:
-    """Rotate Path A + Path B slices; widen when dry."""
+    """Rotate Path A + Path B slices built from the profile; widen when dry."""
+    a_all = path_a_queries(profile)
+    b_all = _path_b_queries(profile)
+    if not a_all and not b_all:
+        return []
     a_n = path_a_n + (1 if dry_streak >= 1 else 0) + (1 if dry_streak >= 2 else 0)
     b_n = path_b_n + (1 if dry_streak >= 1 else 0) + (2 if dry_streak >= 2 else 0)
-    a_n = min(a_n, len(PATH_A_QUERIES), max_queries)
-    b_n = min(b_n, len(PATH_B_HUBS), max(0, max_queries - a_n))
-
-    a_start = (max(cycle, 1) - 1) % len(PATH_A_QUERIES)
-    b_all = _path_b_queries()
-    b_start = (max(cycle, 1) - 1) % len(b_all)
+    a_n = min(a_n, len(a_all), max_queries)
+    b_n = min(b_n, len(b_all), max(0, max_queries - a_n))
 
     picked: list[LinkedInQuery] = []
-    for i in range(a_n):
-        picked.append(PATH_A_QUERIES[(a_start + i) % len(PATH_A_QUERIES)])
-    for i in range(b_n):
-        picked.append(b_all[(b_start + i) % len(b_all)])
+    if a_all:
+        a_start = (max(cycle, 1) - 1) % len(a_all)
+        picked += [a_all[(a_start + i) % len(a_all)] for i in range(a_n)]
+    if b_all:
+        b_start = (max(cycle, 1) - 1) % len(b_all)
+        picked += [b_all[(b_start + i) % len(b_all)] for i in range(b_n)]
     return picked[:max_queries]
 
 
@@ -309,8 +297,9 @@ def run_linkedin_depth(
     path_b_n: int = 3,
     timeout: int = 60,
     pause_seconds: float = 1.5,
+    profile: Any = None,
 ) -> dict[str, Any]:
-    """Run a rotating depth slice of LinkedIn Path A + Path B queries."""
+    """Run a rotating depth slice of LinkedIn Path A + Path B queries (from the profile)."""
     bun_path = _bun()
     if bun_path == "bun" and shutil.which("bun") is None:
         note("LinkedIn depth skipped — bun not installed")
@@ -339,7 +328,11 @@ def run_linkedin_depth(
         max_queries=max_queries,
         path_a_n=path_a_n,
         path_b_n=path_b_n,
+        profile=profile,
     )
+    if not queries:
+        note("LinkedIn depth skipped — profile has no job titles / Looking-for")
+        return {"ok": True, "skipped": True, "reason": "no_profile_roles", "jobs": [], "hits": 0, "queries": []}
     note(
         f"LinkedIn depth → {len(queries)} queries "
         f"(A={sum(1 for q in queries if q.path=='A')} "

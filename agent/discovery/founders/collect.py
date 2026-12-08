@@ -145,15 +145,18 @@ def fetch_live_yc_founders(*, limit: int = 30) -> list[OpportunityRecord]:
         log.warning("YC source unavailable: %s", exc)
         return []
 
-    techs = ["React", "Next.js", "TypeScript", "Node.js", "SaaS"]
+    techs: list[str] = []
     try:
         from agent.profile.loader import get_active_profile
+        from agent.profile.terms import role_terms, skill_terms
 
-        prof_skills = [str(x).strip() for x in (get_active_profile().skills or []) if str(x).strip()]
-        if prof_skills:
-            techs = prof_skills[:5]
+        prof = get_active_profile(refresh=True)
+        techs = skill_terms(prof, n=5) or role_terms(prof, n=3)
     except Exception:  # noqa: BLE001
-        pass
+        techs = []
+    if not techs:
+        note("founders → skipped YC pull (profile has no skills / job titles)")
+        return []
     criteria = SearchCriteria(
         lead_types=["client", "freelance", "full_time"],
         technologies=techs,

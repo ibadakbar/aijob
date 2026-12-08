@@ -6,7 +6,7 @@ Approaches (rotated each cycle):
   3. Google dorks (site: LinkedIn/Indeed/ATS) — any profession
   4. visa_discover ATS+Arbeitnow+RemoteOK — software profiles only
   5. visa_discover --volume / board_scrape — software volume only
-  6. LinkedIn depth (Path A remote + Path B sponsor hubs) — software profiles only
+  6. LinkedIn depth (Path A remote + Path B sponsor hubs) — queries from the profile
   7. employer-registry sweep, country boards, hiring posts — every cycle
 
 Never blocks the agent loop on a single 15-minute legacy scrape.
@@ -804,8 +804,8 @@ def run_job_discovery(
             strategy_results["google_dork"] = {"ok": False, "error": str(exc)}
             store.record_source_run("google_dork", success=False, error=str(exc))
 
-    # --- Strategy 1d: LinkedIn depth (Path A remote + Path B hubs; software profiles) ---
-    if linkedin_depth and is_software_profile:
+    # --- Strategy 1d: LinkedIn depth (Path A remote + Path B hubs; queries from the profile) ---
+    if linkedin_depth:
         strategies_run.append("linkedin_depth")
         try:
             from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
@@ -819,6 +819,7 @@ def run_job_discovery(
                 path_a_n=3 if dry_streak == 0 else 4,
                 path_b_n=3 if dry_streak == 0 else 4,
                 timeout=linkedin_timeout,
+                profile=profile,
             )
             li_jobs = list(li_res.get("jobs") or [])
             for j in li_jobs:
@@ -847,7 +848,7 @@ def run_job_discovery(
             log.warning("linkedin_depth failed: %s", exc)
             strategy_results["linkedin_depth"] = {"ok": False, "error": str(exc)}
     else:
-        strategy_results["linkedin_depth"] = {"ok": True, "skipped": True, "reason": "disabled_or_non_software"}
+        strategy_results["linkedin_depth"] = {"ok": True, "skipped": True, "reason": "disabled"}
 
     # --- Strategy 1e: optional AI listing assist (needs API key) ---
     # AI suggests queries + filters real search hits; never invents URLs.
@@ -1107,7 +1108,7 @@ def run_job_discovery(
                 strategy_results["visa_fast_escalate"] = {"ok": False, "error": str(exc)}
 
         # LinkedIn deeper slice on same-cycle 0-NEW escalation
-        if linkedin_depth and is_software_profile:
+        if linkedin_depth:
             strategies_run.append("linkedin_depth_escalate")
             try:
                 from agent.discovery.jobs.linkedin_depth import run_linkedin_depth
@@ -1119,6 +1120,7 @@ def run_job_discovery(
                     path_a_n=4,
                     path_b_n=5,
                     timeout=linkedin_timeout,
+                    profile=profile,
                 )
                 for j in li_more.get("jobs") or []:
                     j.setdefault("source", j.get("source") or "linkedin")

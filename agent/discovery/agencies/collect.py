@@ -22,15 +22,32 @@ ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
 log = logging.getLogger("opportunity_agent")
 
-AGENCY_PROMPT = (
-    "Find software agencies / studios / white-label partners in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK "
-    "that need overflow React OR Next.js OR TypeScript capacity THIS WEEK "
-    "(subcontract, partnership, white-label). Prefer published email. "
-    "Exclude India. Skip Upwork/Fiverr login walls — public pages only."
-)
+def agency_prompt(profile: Any = None) -> str:
+    """Overflow-partner search prompt built from the user's own roles, skills and markets."""
+    from agent.profile.terms import markets_phrase, role_terms, skill_terms
+
+    if profile is None:
+        try:
+            from agent.profile.loader import get_active_profile
+
+            profile = get_active_profile(refresh=True)
+        except Exception:  # noqa: BLE001
+            profile = None
+    roles = role_terms(profile, n=3)
+    skills = skill_terms(profile, n=4)
+    if not roles and not skills:
+        return ""
+    need = " OR ".join(skills or roles)
+    who = " / ".join(roles) or "specialist"
+    return (
+        f"Find agencies, studios and white-label partners in {markets_phrase(profile)} "
+        f"that need overflow {need} capacity THIS WEEK ({who}; subcontract, partnership, "
+        "white-label). Prefer published email. "
+        "Exclude India. Skip Upwork/Fiverr login walls — public pages only."
+    )
 
 
-def _run_agency_discover(prompt: str = AGENCY_PROMPT) -> dict[str, Any]:
+def _run_agency_discover(prompt: str) -> dict[str, Any]:
     try:
         proc = subprocess.run(
             [
@@ -65,8 +82,12 @@ def run_agency_discovery(
     store.ensure_workbook()
     disc: dict[str, Any] = {}
     if discover:
-        note("agencies → leads_cli radar for overflow partners…")
-        disc = _run_agency_discover()
+        prompt = agency_prompt()
+        if prompt:
+            note("agencies → leads_cli radar for overflow partners…")
+            disc = _run_agency_discover(prompt)
+        else:
+            disc = {"ok": True, "skipped": True, "reason": "no_profile_roles"}
 
     if not LEADS_STORE.is_file():
         return {"ok": True, "fetched": 0, "note": "no leads_store", "discover": disc}
