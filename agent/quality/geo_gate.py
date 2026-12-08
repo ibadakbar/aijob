@@ -140,7 +140,13 @@ def geo_drop_reason(rec: OpportunityRecord) -> str:
         return "blocked_geo_india"
     # Other exclude markets — light match on country/location
     blob = f"{rec.country} {rec.location}".casefold()
+    loc = str(rec.location or "")
+    # A listing that also names a supported country or worldwide reach stays
+    # ("New York, USA; São Paulo, Brazil" is not a Brazil-only role)
+    wide = bool(find_target_country(loc) or _WORLDWIDE_LOC.search(loc))
     for ex in exclude_l:
+        if wide:
+            break
         if ex and ex != "india" and len(ex) > 2 and ex in blob:
             return f"blocked_geo_{ex}"
     iso = blocked_country(rec)
