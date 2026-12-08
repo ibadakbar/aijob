@@ -96,7 +96,6 @@ engines:
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
     sources:              # extra FREE client sources, searched with each user's own profile words
       reddit: true          # r/forhire r/hiring r/jobbit r/slavelabour + field subs + Reddit search
-      freelancer_com: true  # Freelancer.com public projects (read-only API, no key)
       web_posts: true       # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru, Threads via free web search
       craigslist: false     # opt-in: Craigslist restricts automated access
     # Empty → built from active UserProfile

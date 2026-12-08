@@ -241,7 +241,7 @@ def run_client_discovery(
     try:
         from agent.discovery.clients.public_boards import fetch_public_client_leads
 
-        note("clients → scraping HN, Reddit, Freelancer.com, web posts, RemoteOK, Remotive…")
+        note("clients → scraping HN, Reddit, web posts, RemoteOK, Remotive…")
         public_records = fetch_public_client_leads(limit=min(200, limit * 2))
     except Exception as exc:  # noqa: BLE001
         disc = {**(disc or {}), "public_boards_error": str(exc)}
@@ -326,7 +326,7 @@ def run_client_discovery(
         "ok": True,
         "discover": disc,
         "fetched": len(records),
-        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "hackernews_freelancer", "reddit_forhire", "freelancer_com", "craigslist_gigs", "remoteok", "remotive") or str(r.source_name).startswith("web_posts")]),
+        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "hackernews_freelancer", "reddit_forhire", "craigslist_gigs", "remoteok", "remotive") or str(r.source_name).startswith("web_posts")]),
         "kept": len(kept),
         "dropped": len(gated.dropped),
         "gate": gated.stats,

@@ -986,7 +986,7 @@ elif page == "Apply Assist":
 elif page == "Clients":
     st.subheader("Clients — people who need your skills")
     st.caption(
-        "Public posts from Reddit, Hacker News, Freelancer.com, X/LinkedIn/Facebook posts (via free "
+        "Public posts from Reddit, Hacker News, X/LinkedIn/Facebook posts (via free "
         "web search), RemoteOK and Remotive, matched to YOUR titles, skills and Looking-for "
         "(any profession). Email & phone only when published — never invented."
     )

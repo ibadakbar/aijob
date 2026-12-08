@@ -26,7 +26,6 @@ _METHOD_NAMES: list[tuple[str, str]] = [
     ("google_dork", "Google search for job posts"),
     ("hackernews_freelancer", "Hacker News freelancer threads"),
     ("reddit_forhire", "Reddit hiring posts"),
-    ("freelancer_com", "Freelancer.com projects"),
     ("web_posts", "Web posts (X, LinkedIn, forums)"),
     ("craigslist", "Craigslist gigs"),
     ("remoteok", "RemoteOK"),

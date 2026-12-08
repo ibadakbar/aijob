@@ -79,7 +79,7 @@ def _hunt_with_progress(p: UserProfile) -> dict:
             "sources": f"Searching for {extra.get('looking_for') or 'your profile'}…",
             "jobs": "1/3 Searching job boards…",
             "jobs_done": f"Jobs: +{extra.get('added', 0)} new",
-            "clients": "2/3 Searching client posts (Reddit, HN, Freelancer.com, web posts)…",
+            "clients": "2/3 Searching client posts (Reddit, HN, web posts)…",
             "clients_done": f"Client leads: +{extra.get('added', 0)} new",
             "contacts": "3/3 Finding published emails & phones…",
             "contacts_done": f"Contacts found for {extra.get('found', 0)} leads",
