@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -225,6 +226,14 @@ def _record_to_values(rec: OpportunityRecord) -> list[Any]:
     return [d.get(k, "") for k in mapping]
 
 
+# Workbooks already schema-migrated in this process (see ExcelStore._migrate_schema).
+# Kept on ``sys`` because the dashboard reloads agent.* modules on page reruns.
+_MIGRATED: set[str] = getattr(sys, "_ujfa_migrated_workbooks", None) or set()
+sys._ujfa_migrated_workbooks = _MIGRATED  # type: ignore[attr-defined]
+# Page reads wait this long for the lock, then read the last complete file.
+READ_LOCK_WAIT_S = 5
+
+
 class ExcelStore:
     """Thread-safe-ish Excel workbook store with atomic replace + backups."""
 
@@ -342,13 +351,24 @@ class ExcelStore:
         ws.auto_filter.ref = ws.dimensions
 
     def _migrate_schema(self) -> None:
-        """Add Clients sheet + Contact Phone column to older workbooks."""
-        lock = self._lock()
-        if lock:
-            with lock:
-                self._migrate_schema_unlocked()
-        else:
+        """Add Clients sheet + Contact Phone column to older workbooks.
+
+        Runs once per workbook per process: it fully loads the workbook under the
+        lock, and doing that on every read/write kept the lock busy so long that
+        the dashboard timed out waiting for it.
+        """
+        key = str(self.path.resolve())
+        if key in _MIGRATED:
+            return
+        if FileLock is None:
             self._migrate_schema_unlocked()
+        else:
+            try:
+                with FileLock(str(self.lock_path), timeout=READ_LOCK_WAIT_S):
+                    self._migrate_schema_unlocked()
+            except Timeout:
+                return  # agent is writing; it already migrated — try again next call
+        _MIGRATED.add(key)
 
     def _migrate_schema_unlocked(self) -> None:
         wb = load_workbook(self.path)
@@ -662,11 +682,23 @@ class ExcelStore:
 
     def load_all_opportunities(self) -> list[OpportunityRecord]:
         self.ensure_workbook()
-        lock = self._lock()
-        if lock:
-            with lock:
+        if FileLock is None:
+            return self._load_all_unlocked()
+        try:
+            with FileLock(str(self.lock_path), timeout=READ_LOCK_WAIT_S):
                 return self._load_all_unlocked()
-        return self._load_all_unlocked()
+        except Timeout:
+            # A long write (agent hunting) holds the lock. Saves swap in a complete
+            # temp file, so reading without the lock still sees a whole workbook;
+            # retry if we catch the moment the old file is swapped out.
+            last: Exception | None = None
+            for attempt in range(1, 6):
+                try:
+                    return self._load_all_unlocked()
+                except (FileNotFoundError, PermissionError, OSError, KeyError, ValueError) as exc:
+                    last = exc
+                    time.sleep(0.5 * attempt)
+            raise last  # type: ignore[misc]
 
     def _load_all_unlocked(self) -> list[OpportunityRecord]:
         wb = load_workbook(self.path, read_only=True, data_only=True)
