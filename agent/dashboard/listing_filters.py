@@ -21,7 +21,6 @@ _SOURCE_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("Freehire", ("freehire",)),
     ("Reddit", ("reddit",)),
     ("Hacker News", ("hackernews", "ycombinator", "hn_")),
-    ("Freelancer.com", ("freelancer",)),
     ("RemoteOK", ("remoteok",)),
     ("Remotive", ("remotive",)),
     ("We Work Remotely", ("weworkremotely",)),

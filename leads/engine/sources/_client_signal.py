@@ -1,6 +1,6 @@
 """Shared "someone needs a developer" detection for public client sources.
 
-Used by Reddit, Freelancer.com, Craigslist and web-search post sources so the rules
+Used by Reddit, Craigslist and web-search post sources so the rules
 stay in one place. Text from the web is untrusted: callers sanitize it first.
 """
 

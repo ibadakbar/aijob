@@ -135,10 +135,6 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
     ]
     if toggles.get("reddit", True):
         adapters.append(("reddit_forhire", RedditForHireSource()))
-    if toggles.get("freelancer_com", True):
-        from leads.engine.sources.freelancer_com import FreelancerComSource
-
-        adapters.append(("freelancer_com", FreelancerComSource()))
     if toggles.get("web_posts", True):
         # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru
         from leads.engine.sources.web_posts import WebPostsSource

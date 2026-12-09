@@ -5,7 +5,6 @@ from .ats_leads import AshbyLeadsSource, GreenhouseLeadsSource, LeverLeadsSource
 from .base import FetchResult, LeadSourceAdapter, SourceMeta, StubAdapter
 from .fixture import FixtureSource
 from .craigslist_gigs import CraigslistGigsSource
-from .freelancer_com import FreelancerComSource
 from .hackernews_demand import HackerNewsDemandSource
 from .hackernews_freelancer import HackerNewsFreelancerSource
 from .remoteok_leads import RemoteOKLeadsSource
@@ -22,7 +21,6 @@ LIVE_SOURCES: dict[str, type[LeadSourceAdapter]] = {
     "hn": HackerNewsDemandSource,  # alias
     "hackernews_freelancer": HackerNewsFreelancerSource,
     "reddit_forhire": RedditForHireSource,
-    "freelancer_com": FreelancerComSource,
     "craigslist_gigs": CraigslistGigsSource,
     "web_posts": WebPostsSource,
     "arbeitnow": ArbeitnowLeadsSource,

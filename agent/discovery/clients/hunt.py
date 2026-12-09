@@ -346,7 +346,7 @@ def run_client_discovery(
         "ok": True,
         "discover": disc,
         "fetched": len(records),
-        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "hackernews_freelancer", "reddit_forhire", "freelancer_com", "craigslist_gigs", "remoteok", "remotive") or str(r.source_name).startswith("web_posts")]),
+        "public_board_hits": len([r for r in records if r.source_name in ("hackernews", "hackernews_freelancer", "reddit_forhire", "craigslist_gigs", "remoteok", "remotive") or str(r.source_name).startswith("web_posts")]),
         "kept": len(kept),
         "dropped": len(gated.dropped),
         "gate": gated.stats,

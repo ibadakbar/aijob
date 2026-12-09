@@ -95,18 +95,6 @@ def test_client_signal_buyers_yes_sellers_no():
     assert not is_client_post("Software engineer hiring bonus")
 
 
-def test_freelancer_com_project_becomes_lead_with_budget():
-    from leads.engine.sources.freelancer_com import project_to_lead
-
-    lead = project_to_lead(
-        {"id": 5, "owner_id": 9, "title": "React dashboard", "preview_description": "build a React app",
-         "seo_url": "react-dash", "time_submitted": 1796300000,
-         "budget": {"minimum": 100, "maximum": 300}, "currency": {"code": "USD"}}
-    )
-    assert lead and lead.url.endswith("/projects/react-dash") and "100-300 USD" in lead.budget_or_salary
-    assert project_to_lead({"id": 6, "title": "Logo design", "preview_description": "a logo", "seo_url": "x"}) is None
-
-
 def test_web_posts_x_and_linkedin_results():
     from leads.engine.sources.web_posts import build_queries, result_to_lead
 
@@ -140,7 +128,8 @@ def test_new_sources_registered_and_craigslist_is_opt_in():
     import yaml
     from pathlib import Path
 
-    for name in ("freelancer_com", "web_posts", "craigslist_gigs", "reddit_forhire"):
+    for name in ("web_posts", "craigslist_gigs", "reddit_forhire"):
         assert name in LIVE_SOURCES
+    assert "freelancer_com" not in LIVE_SOURCES
     cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "agent" / "config" / "default.yaml").read_text(encoding="utf-8"))
     assert cfg["engines"]["clients"]["sources"]["craigslist"] is False
