@@ -50,6 +50,8 @@ _EXCLUSIONARY = [
     rf"\bwork\s+authori[sz]ation\s+(?:in|for)\s+{_PLACE}",
     rf"\bremote\s*(?:\(|-|–|—|,)?\s*(?:within|in|from|across)\s+{_PLACE}\s*(?:only|\))",
     rf"\bremote\s+(?:within|across)\s+{_PLACE}",
+    # "can be held ... remotely in the United States", "remotely on the East Coast of the US"
+    rf"\bremotely\s+(?:on\s+the\s+\w+\s+coast\s+of|in|within)\s+{_PLACE}",
     rf"\bremote\b[^.\n]{{0,30}}?\bwithin\s+{_PLACE}",
     rf"\bremote\s*[(\-–—,:]\s*{_PLACE}\s*[-–—]?\s*only\b",
     rf"\b{_PLACE}[\s-]+only\s*[)\-–—,]?\s*remote\b",
@@ -65,7 +67,8 @@ _EXCLUSIONARY_RE = [re.compile(p, re.I) for p in _EXCLUSIONARY]
 _INCLUSIVE = [
     r"\bwork\s+from\s+anywhere\b",
     r"\b(?:remote|hire|hiring|open|work)\s+(?:from\s+)?anywhere\s+in\s+the\s+world\b",
-    r"\banywhere\s+in\s+the\s+world\b",
+    # (bare "anywhere in the world" is too loose: product blurbs say teams collaborate
+    #  "from anywhere in the world" — it switched off real country locks)
     r"\bfully\s+remote\s*,?\s*(?:worldwide|global)\b",
     r"\bremote\s*[-–—(]?\s*(?:worldwide|global|international)\b",
     r"\b(?:worldwide|globally)\s+remote\b",

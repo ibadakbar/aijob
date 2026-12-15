@@ -7,6 +7,7 @@ post text when present; never invents contacts.
 from __future__ import annotations
 
 import re
+import time
 from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -22,6 +23,7 @@ from ..sanitize import safe_excerpt, sanitize_text
 from .base import FetchResult, LeadSourceAdapter, SourceMeta
 
 ALGOLIA = "https://hn.algolia.com/api/v1/search_by_date"
+RECENT_DAYS = 60
 
 _STACK_RE = re.compile(
     r"(?i)\b(react(?:\.?js)?|next\.?js|typescript|javascript|node\.?js|full[-\s]?stack|"
@@ -147,6 +149,9 @@ class HackerNewsDemandSource(LeadSourceAdapter):
                 {
                     "query": q,
                     "tags": "story",
+                    # Only recent posts: without this Algolia returns years-old matches
+                    # that the 90-day freshness gate then drops (0 kept).
+                    "numericFilters": f"created_at_i>{int(time.time()) - RECENT_DAYS * 86400}",
                     "hitsPerPage": str(min(40, max(criteria.limit * 2, 20))),
                 }
             )

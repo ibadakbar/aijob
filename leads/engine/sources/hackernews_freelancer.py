@@ -8,6 +8,7 @@ Uses the public Algolia HN API. Email only if literally written in the comment.
 from __future__ import annotations
 
 import re
+import time
 from datetime import date, datetime, timezone
 from html import unescape
 from typing import Any
@@ -40,30 +41,58 @@ def _html_to_text(html: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
-def _latest_thread_ids(n: int = 2) -> list[str]:
+# A monthly thread older than this is finished — its posts are stale.
+THREAD_MAX_AGE_DAYS = 45
+# "Who is hiring?" comments offering freelance/contract work (header line only).
+_CONTRACT_HEADER = re.compile(r"(?i)\b(freelance|freelancer|contract(?:or)?|part[-\s]?time|fractional)\b")
+
+
+def _recent_threads(title_re: str, n: int) -> list[str]:
+    """IDs of recent whoishiring threads whose title matches, newest first."""
+    since = int(time.time()) - THREAD_MAX_AGE_DAYS * 86400
     qs = urlencode(
         {
-            "query": "Ask HN: Freelancer? Seeking freelancer?",
             "tags": "story,author_whoishiring",
-            "hitsPerPage": "6",
+            "numericFilters": f"created_at_i>{since}",
+            "hitsPerPage": "10",
         }
     )
     data = fetch_json(f"{ALGOLIA_SEARCH}?{qs}")
     ids: list[str] = []
     for hit in data.get("hits") or []:
-        title = str(hit.get("title") or "")
-        if re.search(r"(?i)freelancer\?\s*seeking freelancer", title):
+        if re.search(title_re, str(hit.get("title") or "")):
             ids.append(str(hit.get("objectID")))
         if len(ids) >= n:
             break
     return ids
 
 
-def comment_to_lead(comment: dict[str, Any], *, thread_id: str, today: str) -> Lead | None:
-    """Turn one top-level thread comment into a lead; None when it is not a client."""
+def _latest_thread_ids(n: int = 2) -> list[tuple[str, str]]:
+    """(thread_id, mode) pairs. HN stopped the monthly "Freelancer? Seeking freelancer?"
+    thread after Oct 2025; when no recent one exists, read contract/freelance posts from
+    the current "Who is hiring?" thread instead."""
+    ids = _recent_threads(r"(?i)freelancer\?\s*seeking freelancer", n)
+    if ids:
+        return [(i, "freelancer") for i in ids]
+    return [(i, "hiring") for i in _recent_threads(r"(?i)^ask hn: who is hiring\?", 1)]
+
+
+def comment_to_lead(
+    comment: dict[str, Any], *, thread_id: str, today: str, mode: str = "freelancer"
+) -> Lead | None:
+    """Turn one top-level thread comment into a lead; None when it is not a client.
+
+    mode "freelancer": "SEEKING FREELANCER | ..." comments in the Freelancer thread.
+    mode "hiring": "Who is hiring?" comments whose header offers freelance/contract work.
+    """
     raw_html = comment.get("text") or ""
     text = _html_to_text(raw_html)
-    if not text or not _SEEKING_FREELANCER.search(text):
+    if not text:
+        return None
+    if mode == "hiring":
+        if not _CONTRACT_HEADER.search(text.split("\n", 1)[0]):
+            return None
+    elif not _SEEKING_FREELANCER.search(text):
         return None
     text = sanitize_text(text, max_len=6000)
     first_line = text.split("\n", 1)[0]
@@ -149,11 +178,15 @@ class HackerNewsFreelancerSource(LeadSourceAdapter):
         errors: list[str] = []
         today = date.today().isoformat()
         try:
-            thread_ids = kwargs.get("thread_ids") or _latest_thread_ids(3)
+            given = kwargs.get("thread_ids")
+            threads = [(str(t), "freelancer") for t in given] if given else _latest_thread_ids(3)
         except Exception as exc:  # noqa: BLE001
             return FetchResult(errors=[f"hackernews_freelancer: {exc}"])
+        if not threads:
+            return FetchResult(meta={"skipped": "no_current_hn_thread", "raw_count": 0})
+        thread_ids = [t for t, _ in threads]
         seen: set[str] = set()
-        for tid in thread_ids:
+        for tid, mode in threads:
             try:
                 item = fetch_json(ALGOLIA_ITEM.format(id=tid), timeout=45.0)
             except Exception as exc:  # noqa: BLE001
@@ -163,7 +196,7 @@ class HackerNewsFreelancerSource(LeadSourceAdapter):
                 if not isinstance(child, dict):
                     continue
                 try:
-                    lead = comment_to_lead(child, thread_id=tid, today=today)
+                    lead = comment_to_lead(child, thread_id=tid, today=today, mode=mode)
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"hn freelancer parse: {exc}")
                     continue

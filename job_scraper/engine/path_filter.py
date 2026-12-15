@@ -27,8 +27,11 @@ _PAKISTAN_RE = re.compile(
 
 _REMOTE_INTL = [
     r"\bworldwide\b",
-    r"\bfrom\s+anywhere\b",
-    r"\banywhere\s+in\s+the\s+world\b",
+    # Must be about the job: product blurbs say teams collaborate "from anywhere in
+    # the world", which wrongly made US-only roles look remote-international.
+    r"\b(?:work|working|remote(?:ly)?|hire|hiring|open|apply|based|join\s+us)\s+from\s+anywhere\b",
+    r"\bremote\b[^.\n]{0,20}\bfrom\s+anywhere\b",
+    r"\b(?:remote|hire|hiring|open|work)\s+(?:from\s+)?anywhere\s+in\s+the\s+world\b",
     r"\bwork\s+from\s+anywhere\b",
     r"\bremote[\s-]?international\b",
     r"\binternationally\s+remote\b",
@@ -48,6 +51,7 @@ _REMOTE_INTL = [
 
 _FAKE_REMOTE = [
     r"within\s+the\s+u\.?\s*s\.?",
+    r"remotely\s+(?:on\s+the\s+\w+\s+coast\s+of|in|within)\s+the\s+(?:u\.?\s*s\.?|united\s+states)\b",
     r"from\s+anywhere\s+within\s+the\s+u\.?\s*s",
     r"anywhere\s+within\s+the\s+u\.?\s*s",
     r"u\.?s\.?\s+only",

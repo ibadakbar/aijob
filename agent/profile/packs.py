@@ -105,7 +105,12 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
     terms = profile.search_terms()
     if not terms:
         return []
-    titles = [t for t in (profile.target_titles or []) if str(t).strip()] or terms[:3]
+    # Role words only (titles, else Looking-for) — never skills: "Shopify" or "Excel"
+    # on its own is not a job title and pulls unrelated listings.
+    looking_role = (profile.looking_for or "").split("|")[0].strip()
+    titles = [t for t in (profile.target_titles or []) if str(t).strip()] or (
+        [looking_role] if looking_role else terms[:1]
+    )
     _skill_skip = {
         "name", "what", "both", "build", "building", "across", "address",
         "birth", "achieved", "curiosity", "skype", "software",
@@ -155,15 +160,18 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
         ),
     ]
     if skills:
+        # Role AND skill: '("Full Stack Developer" OR "Frontend Engineer") (React OR Shopify)'
+        # (≤5 OR alternatives in total — freehire rejects more)
+        role_skill_q = f"({_or_query(titles, limit=2)}) ({_or_query(skills, limit=3)})"
         packs.append(
             QueryPack(
                 id="profile_skills",
-                label="Skills / keywords",
+                label="Role + skills",
                 approach="domain",
-                freehire_q=_or_query(skills, limit=5),
+                freehire_q=role_skill_q[:200],
                 freehire_extra={**base_extra, "limit": 15},
-                jobspy_query=_or_query(skills, limit=5),
-                notes="From profile.skills",
+                jobspy_query=role_skill_q[:200],
+                notes="Target role combined with profile.skills",
             )
         )
 
@@ -222,15 +230,17 @@ def packs_from_profile(profile: UserProfile | None = None) -> list[QueryPack]:
         )
 
     # Emergency wideners (still profile terms)
+    role_terms = [*titles, *([looking_role] if looking_role else []), *(profile.keywords or [])]
     packs.append(
         QueryPack(
             id="emergency_profile_wide",
             label="EMERGENCY: widen looking-for",
             approach="sponsorship",
-            freehire_q=_or_query(terms, limit=5),
+            # Widen by age / more role titles — not by bare skills
+            freehire_q=_or_query(role_terms, limit=5),
             freehire_extra={**base_extra, "jobage": 45, "limit": 25},
-            jobspy_query=_or_query(terms, limit=5),
-            notes="Dry-streak widener",
+            jobspy_query=_or_query(role_terms, limit=5),
+            notes="Dry-streak widener (role titles, older listings)",
         )
     )
 

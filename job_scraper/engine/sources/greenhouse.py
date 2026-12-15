@@ -14,6 +14,18 @@ LIST_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs"
 DETAIL_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{job_id}?questions=false"
 
 
+def _workplace_field(row: dict) -> str | None:
+    """Board's own "Workplace Type" / "Location Type" custom field, when it has one."""
+    for m in row.get("metadata") or []:
+        name = str((m or {}).get("name") or "").lower()
+        if any(k in name for k in ("workplace", "location type", "remote")):
+            val = str(m.get("value") or "").strip().lower().replace("-", "").replace(" ", "")
+            for mode in ("remote", "hybrid", "onsite"):
+                if mode in val:
+                    return mode
+    return None
+
+
 class GreenhouseSource(SourceAdapter):
     meta = SourceMeta(
         name="greenhouse",
@@ -39,7 +51,8 @@ class GreenhouseSource(SourceAdapter):
             if not token or token.startswith("//") or company.upper() == "SKIP":
                 continue
             try:
-                data = fetch_json(LIST_URL.format(token=token))
+                # content=true: description + custom fields in one call (no per-job request)
+                data = fetch_json(LIST_URL.format(token=token) + ("?content=true" if fetch_content else ""))
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"greenhouse/{token}: {exc}")
                 continue
@@ -54,8 +67,8 @@ class GreenhouseSource(SourceAdapter):
                 url = (row.get("absolute_url") or "").strip()
                 if not url or job_id is None:
                     continue
-                desc = ""
-                if fetch_content:
+                desc = strip_html(row.get("content") or "")
+                if fetch_content and not desc:
                     try:
                         detail = fetch_json(DETAIL_URL.format(token=token, job_id=job_id))
                         desc = strip_html(detail.get("content") or "")
@@ -68,7 +81,7 @@ class GreenhouseSource(SourceAdapter):
                         published = val[:10]
                         break
                 country = detect_country(str(loc), desc)
-                workplace = detect_workplace(str(loc), desc)
+                workplace = detect_workplace(str(loc), desc, explicit=_workplace_field(row))
                 sponsorship = classify_sponsorship(desc, source_url=url)
                 jobs.append(
                     NormalizedJob(

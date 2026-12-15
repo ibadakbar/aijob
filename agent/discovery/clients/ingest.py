@@ -17,6 +17,7 @@ from agent.models.opportunity import (
 from agent.quality.contact_ladder import apply_contact_ladder_to_record
 from agent.quality.pipeline import apply_quality_gates
 from agent.scoring.scores import score_client, score_job
+from agent.quality.pipeline import is_test_listing
 from agent.storage.excel_store import ExcelStore
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -96,7 +97,7 @@ def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
         data = json.loads(LEADS_STORE.read_text(encoding="utf-8"))
         leads = list((data.get("leads") or {}).values())
         records = [_lead_to_record(L) for L in leads if isinstance(L, dict)]
-        records = [r for r in records if r.company and r.role_or_title]
+        records = [r for r in records if r.company and r.role_or_title and not is_test_listing(r)]
         existing = store.load_all_opportunities()
         gated = apply_quality_gates(
             records,

@@ -86,11 +86,23 @@ def scrape_done(
     hits: int = 0,
     samples: Iterable[Any] | None = None,
     error: str = "",
+    errors: Iterable[str] | None = None,
 ) -> None:
+    """Log a finished scrape. ``errors``: problems a source reported without raising
+    (e.g. HTTP 403 on every request) — counted as a failure when nothing came back."""
+    soft = [str(e) for e in (errors or []) if e]
+    if not error and soft and not hits:
+        error = "; ".join(soft[:3])
+    try:
+        from agent.quality.source_health import record_run
+
+        record_run(source, hits=hits, error=error)
+    except Exception:  # noqa: BLE001
+        pass
     if error:
         _write(f"SCRAPE ✖ {source} failed: {error[:240]}")
         return
-    _write(f"SCRAPE ✔ {source} → {hits} hits")
+    _write(f"SCRAPE ✔ {source} → {hits} hits" + (f" ({len(soft)} warnings: {soft[0][:120]})" if soft else ""))
     for i, sample in enumerate(list(samples or [])[:5], 1):
         _write(f"   {i}. {_fmt_sample(sample)}")
 

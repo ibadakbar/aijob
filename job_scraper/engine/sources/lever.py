@@ -73,7 +73,9 @@ class LeverSource(SourceAdapter):
                         published = datetime.utcfromtimestamp(created / 1000).date().isoformat()
                     except (OverflowError, OSError, ValueError):
                         published = None
-                workplace = detect_workplace(str(loc), desc)
+                # Lever states the mode itself; text guessing left most rows "unknown"
+                wt = str(row.get("workplaceType") or "").strip().lower()
+                workplace = wt if wt in ("remote", "hybrid", "onsite") else detect_workplace(str(loc), desc)
                 country = detect_country(str(loc), desc)
                 sponsorship = classify_sponsorship(desc, source_url=url)
                 jobs.append(

@@ -92,6 +92,11 @@ _SKIP_HOST_PARTS = (
     "indiehackers.com",
     "producthunt.com",
     "guru.com",
+    # news sites (funding articles) — their own contact pages are not the startup's
+    "techcrunch.com",
+    "crunchbase.com",
+    "tech.eu",
+    "eu-startups.com",
 )
 
 _EMAIL_RE = re.compile(

@@ -89,6 +89,19 @@ def _language_drop(rec: OpportunityRecord) -> str:
         return ""
 
 
+# Reserved test domains (RFC 2606/6761) — sample data, never a real listing.
+_TEST_HOST = re.compile(
+    r"(?i)^https?://(?:[^/]+\.)?[^/.:]+\.(?:test|example|invalid|localhost)(?:[:/]|$)"
+)
+
+
+def is_test_listing(rec: OpportunityRecord) -> bool:
+    """True for built-in sample/fixture data that must never reach the user's sheet."""
+    if str(getattr(rec, "source_name", "") or "").strip().lower() == "fixture":
+        return True
+    return bool(_TEST_HOST.match(str(rec.source_url or "").strip()))
+
+
 def apply_quality_gates(
     records: list[OpportunityRecord],
     *,
@@ -121,6 +134,7 @@ def apply_quality_gates(
         "drop_agency": 0,
         "drop_path": 0,
         "drop_scam": 0,
+        "drop_test_data": 0,
         "drop_inferred_email": 0,
         "drop_no_signal": 0,
         "flag_repost": 0,
@@ -133,6 +147,12 @@ def apply_quality_gates(
 
     for rec in records:
         url = (rec.source_url or "").rstrip("/")
+        if is_test_listing(rec):
+            counts["drop_test_data"] += 1
+            result.dropped.append(
+                {"company": rec.company, "title": rec.role_or_title, "reason": "test_data", "url": url}
+            )
+            continue
         pair = (norm_key(rec.company), norm_key(rec.role_or_title))
         in_excel = (url and url in excel_urls) or (pair in excel_pairs and pair != ("", ""))
 

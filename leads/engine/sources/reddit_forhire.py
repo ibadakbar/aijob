@@ -1,7 +1,9 @@
 """Reddit r/forhire, r/hiring, r/slavelabour public posts tagged [Hiring].
 
-Public JSON only (no login, no scraping behind auth). Reddit may rate-limit or block
-anonymous clients; failure is reported as an error and never stops the agent.
+Reads through the official Reddit API (OAuth, read-only) when REDDIT_CLIENT_ID /
+REDDIT_CLIENT_SECRET are set — see reddit_api.py. Without keys it tries the anonymous
+public JSON once, which Reddit now usually blocks (403). Failures are reported as
+errors and never stop the agent.
 Email only if literally written in the post.
 """
 
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.error
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -21,6 +24,7 @@ from ..intent import classify_intent
 from ..model import Evidence, Lead, SearchCriteria
 from ..sanitize import safe_excerpt, sanitize_text
 from ._client_signal import is_client_post
+from . import reddit_api
 from .base import FetchResult, LeadSourceAdapter, SourceMeta
 
 # Tagged hiring boards first, then general communities where owners ask for help.
@@ -116,12 +120,33 @@ class RedditForHireSource(LeadSourceAdapter):
         errors: list[str] = []
         today = date.today().isoformat()
         seen: set[str] = set()
+        use_api = reddit_api.configured()
+        if not use_api:
+            # Anonymous .json is blocked (HTTP 403) on most networks; try once and stop
+            # instead of hammering every subreddit with a request that will fail.
+            errors.append(
+                "reddit: REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET not set — add a free Reddit "
+                "'script' app's keys to Streamlit Secrets or .env (see leads/engine/sources/reddit_api.py)"
+            )
         for i, sub in enumerate(kwargs.get("subreddits") or SUBREDDITS):
-            if i:
-                time.sleep(2.0)  # stay well under Reddit's anonymous rate limit
-            url = f"https://www.reddit.com/r/{sub}/new.json?limit=100&raw_json=1"
             try:
-                data = fetch_json(url, timeout=25.0, max_retries=1)
+                if use_api:
+                    data = reddit_api.get(f"/r/{sub}/new", {"limit": 100, "raw_json": 1})
+                else:
+                    if i:
+                        time.sleep(2.0)
+                    data = fetch_json(
+                        f"https://www.reddit.com/r/{sub}/new.json?limit=100&raw_json=1",
+                        timeout=25.0, max_retries=1,
+                    )
+            except reddit_api.RedditAuthError as exc:
+                errors.append(f"reddit: {exc}")
+                break
+            except urllib.error.HTTPError as exc:
+                errors.append(f"reddit r/{sub}: HTTP {exc.code}")
+                if exc.code == 403 and not use_api:
+                    break  # blocked for anonymous clients — the rest will fail the same way
+                continue
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"reddit r/{sub}: {exc}")
                 continue
@@ -138,5 +163,5 @@ class RedditForHireSource(LeadSourceAdapter):
         return FetchResult(
             leads=leads,
             errors=errors,
-            meta={"attribution": "Source: public Reddit JSON.", "raw_count": len(leads)},
+            meta={"attribution": "Source: Reddit API." if use_api else "Source: public Reddit JSON.", "raw_count": len(leads), "reddit_api": use_api},
         )

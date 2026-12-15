@@ -229,6 +229,20 @@ def merge_external_seen(index: dict[str, Any]) -> dict[str, Any]:
         index["pairs"] = set(index.get("pairs") or set()) | pairs
     except Exception:  # noqa: BLE001
         pass
+    # Rows moved to the archive workbook still count as seen (never re-added)
+    try:
+        from agent.profile.workspace import workspace_dir
+        from agent.storage.excel_store import DEFAULT_WORKBOOK, load_archived_seen
+
+        for seen_file in {
+            workspace_dir() / "tmp" / "archived_seen.json",
+            Path(DEFAULT_WORKBOOK).parent / "tmp" / "archived_seen.json",
+        }:
+            arch = load_archived_seen(seen_file)
+            index["urls"] = set(index.get("urls") or set()) | set(arch["urls"])
+            index["pairs"] = set(index.get("pairs") or set()) | {tuple(x) for x in arch["pairs"]}
+    except Exception:  # noqa: BLE001
+        pass
     blocked_ext = load_blocked_companies()
     index["blocked"] = set(index.get("blocked") or set()) | blocked_ext
     return index

@@ -305,7 +305,10 @@ def _visible_rows(rows: list[OpportunityRecord]) -> list[OpportunityRecord]:
 c1, c2, c3, c4 = st.sidebar.columns(4)
 if c1.button("Start", help="Launch background agent; keeps running until you press Stop"):
     result = start_agent_process()
-    if result.get("already_running"):
+    if result.get("crashed"):
+        st.sidebar.error("Agent crashed on start — last output:")
+        st.sidebar.code(str(result.get("error") or "")[-800:])
+    elif result.get("already_running"):
         st.sidebar.success(f"Agent already running (pid {result.get('pid')})")
     else:
         st.sidebar.success(f"Agent started (pid {result.get('pid')}) — keeps running until Stop")
@@ -321,7 +324,11 @@ if c3.button("Resume"):
         st.sidebar.success("Agent resumed")
     else:
         result = start_agent_process()
-        st.sidebar.success(f"Agent was stopped — restarted (pid {result.get('pid')})")
+        if result.get("crashed"):
+            st.sidebar.error("Agent crashed on start — last output:")
+            st.sidebar.code(str(result.get("error") or "")[-800:])
+        else:
+            st.sidebar.success(f"Agent was stopped — restarted (pid {result.get('pid')})")
 if c4.button("Stop", help="Manually stop the background agent"):
     result = request_stop_agent(force=True)
     st.sidebar.info("Agent stopped" if result.get("stopped") else f"Stop signaled: {result}")
@@ -346,6 +353,17 @@ control = load_control()
 agent_live = live_status()
 
 if page == "Overview":
+    try:
+        from agent.quality.source_health import problem_count
+
+        _red, _amber = problem_count()
+        if _red or _amber:
+            st.warning(
+                f"Source health: {_red} failing, {_amber} finding nothing — "
+                "open **Source Performance** for details."
+            )
+    except Exception:  # noqa: BLE001
+        pass
     st.subheader("Live metrics (from Excel)")
     cols = st.columns(5)
     cols[0].metric("Total", stats.get("total_opportunities", 0))
@@ -673,7 +691,23 @@ elif page == "Contacts":
 
 elif page == "Source Performance":
     from agent.net_health import breaker
+    from agent.quality.source_health import AMBER, RED, health_report
     from agent.quality.source_yield import source_yield_report
+
+    st.subheader("Source health at a glance")
+    st.caption(
+        "🔴 Failing = errors 2+ runs in a row (blocked, broken, offline). "
+        "🟠 Finding nothing = 0 results 3+ runs in a row, or 100+ listings sent and none "
+        "passed your filters. 🟢 OK."
+    )
+    _health = health_report()
+    _bad = [r for r in _health if r["Status"] in (RED, AMBER)]
+    if _bad:
+        st.warning(f"{len(_bad)} source(s) need attention — see the top of the table.")
+    if _health:
+        st.dataframe(_health, use_container_width=True, hide_index=True)
+    else:
+        st.caption("No runs recorded yet — start a hunt.")
 
     st.subheader("Which sources earn their run time")
     st.caption(
@@ -682,7 +716,7 @@ elif page == "Source Performance":
         "rescreen, the job-page recheck or the closed-job check."
     )
     st.dataframe(source_yield_report(store), use_container_width=True, hide_index=True)
-    st.subheader("Source health")
+    st.subheader("Paused sources (repeated network failures)")
     health = breaker.status()
     if health:
         st.dataframe(

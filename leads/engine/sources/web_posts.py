@@ -52,13 +52,35 @@ PHRASES = (
 )
 
 
+# X/Twitter: founders post "we're hiring ... DM me / email me" — the reply-first leads.
+X_PHRASES = (  # loose on purpose: several quoted phrases return nothing for site:x.com
+    "hiring react developer dm",
+    "hiring full stack developer remote",
+    '"looking for a developer" dm',
+    '"looking for a react developer"',
+    '"we\'re hiring" nextjs remote',
+    "hiring freelance developer email",
+    '"need a developer" mvp',
+    "looking for contractor react nextjs",
+    "hiring frontend engineer remote worldwide",
+    '"technical cofounder" looking',
+    "hiring node.js developer remote",
+    '"we are hiring" developer remote',
+)
+X_PER_RUN = 4
+
+
 def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str]:
-    """Rotate through every site x phrase combination so all get covered over a few runs."""
+    """Rotate through every site x phrase combination so all get covered over a few runs,
+    plus X_PER_RUN X/Twitter hiring searches every run."""
     day = date.today().toordinal() if day_ordinal is None else day_ordinal
+    x_qs = [f"site:x.com {p}" for p in X_PHRASES]
+    xs = (day * X_PER_RUN) % len(x_qs)
+    x_pick = (x_qs[xs:] + x_qs[:xs])[:X_PER_RUN]
     combos = [f"site:{site} {phrase}" for site in SITES for phrase in PHRASES]
     start = (day * per_run) % len(combos)
-    rotated = combos[start:] + combos[:start]
-    return rotated[:per_run]
+    rotated = [q for q in combos[start:] + combos[:start] if q not in x_pick]
+    return x_pick + rotated[: max(0, per_run - len(x_pick))]
 
 
 def _label_for(url: str) -> str:
@@ -82,6 +104,22 @@ def _company_from(url: str, title: str, label: str) -> str:
     return f"{head[:50]} ({label})" if head else f"{label} poster"
 
 
+_X_HIRING = re.compile(
+    r"(?i)\b(?:we(?:'|’)?re|we\s+are|i(?:'|’)?m|now|currently)\s+hiring\b|"
+    r"\bhiring\b[^.\n]{0,40}\b(?:developer|engineer|dev|programmer)s?\b|"
+    r"\blooking\s+for\s+(?:a|an)\s+[^.\n]{0,30}(?:developer|engineer|dev)\b"
+)
+_X_SELF_PROMO = re.compile(
+    r"(?i)\bi\s+(?:build|help|make|create|develop)\b|\bopen\s+(?:to|for)\s+work\b|"
+    r"\bavailable\s+for\s+(?:work|hire|freelance)\b|\bhire\s+me\b|\bmy\s+(?:portfolio|services)\b"
+)
+
+
+def _x_hiring_post(text: str) -> bool:
+    """A company/founder hiring post on X, not a developer advertising themselves."""
+    return bool(_X_HIRING.search(text)) and not _X_SELF_PROMO.search(text)
+
+
 def result_to_lead(item: dict[str, Any]):
     url = str(item.get("href") or item.get("link") or item.get("url") or "").strip()
     title = str(item.get("title") or "").strip()
@@ -89,9 +127,10 @@ def result_to_lead(item: dict[str, Any]):
     if not url.startswith("http"):
         return None
     text = f"{title}\n{snippet}"
-    if not is_client_post(text):
-        return None
     label = _label_for(url)
+    # X: company "we're hiring" posts count too (not only "I need a freelancer")
+    if not is_client_post(text) and not (label == "X" and _x_hiring_post(text)):
+        return None
     return build_post_lead(
         source=f"web_posts_{label.split()[0].lower()}",
         company=_company_from(url, title, label),

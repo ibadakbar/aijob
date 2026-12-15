@@ -12,6 +12,8 @@ Never blocks the agent loop on a single 15-minute legacy scrape.
 
 from __future__ import annotations
 
+import time
+
 import json
 import logging
 import subprocess
@@ -326,6 +328,83 @@ def _quality_config(key: str) -> dict[str, Any]:
         return dict(val) if isinstance(val, dict) else {}
     except Exception:  # noqa: BLE001
         return {}
+
+
+# Hard time limits for slow strategies. They normally take 1–4 minutes; without a
+# limit one stuck web search froze the whole agent and the cycle's jobs were never saved.
+STRATEGY_MAX_SECONDS = {"registry_sweep": 600, "hiring_posts": 600}
+_RUNNING: dict[str, Any] = {}
+
+
+class StrategyTimeout(RuntimeError):
+    pass
+
+
+def _with_deadline(name: str, fn: Any, *args: Any, seconds: float | None = None, **kwargs: Any) -> Any:
+    """Run ``fn`` but give up after ``seconds``; the agent moves on and saves what it has.
+
+    Python cannot kill a thread, so a stuck call keeps running in the background
+    (daemon) — and the strategy is skipped until it finishes, never run twice at once.
+    """
+    import threading
+
+    limit = float(seconds or STRATEGY_MAX_SECONDS.get(name, 600))
+    prev = _RUNNING.get(name)
+    if prev is not None and prev.is_alive():
+        raise StrategyTimeout(f"{name}: previous run still stuck — skipped this cycle")
+    box: dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            box["value"] = fn(*args, **kwargs)
+        except BaseException as exc:  # noqa: BLE001
+            box["error"] = exc
+
+    t = threading.Thread(target=_target, name=f"strategy-{name}", daemon=True)
+    _RUNNING[name] = t
+    t.start()
+    t.join(limit)
+    if t.is_alive():
+        raise StrategyTimeout(f"{name}: no result after {int(limit)}s — skipped (network stuck?)")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+HN_HIRING_EVERY_HOURS = 6
+
+
+def _hn_hiring_due() -> bool:
+    """The monthly threads change slowly; read them at most every few hours."""
+    from agent.profile.workspace import workspace_dir
+
+    stamp = workspace_dir() / "tmp" / ".last_hn_hiring"
+    try:
+        if time.time() - stamp.stat().st_mtime < HN_HIRING_EVERY_HOURS * 3600:
+            return False
+    except OSError:
+        pass
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(str(int(time.time())), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+def _hn_hiring_global() -> list[dict[str, Any]]:
+    """All posts in the last two "Who is hiring?" threads open worldwide or with visa.
+    No role filter here — the profile title filter in the quality gate decides."""
+    from job_scraper.engine.sources.hackernews_whoishiring import HackerNewsWhoIsHiringSource
+
+    res = HackerNewsWhoIsHiringSource().fetch(role_filter=False, max_jobs=800, global_only=True, threads=2)
+    out = []
+    for j in res.jobs:
+        d = j.to_dict()
+        d["source"] = "hn_hiring"
+        d["approach"] = "hn_hiring"
+        out.append(d)
+    return out
 
 
 def _registry_sweep(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -712,13 +791,29 @@ def run_job_discovery(
             log.warning("board_light failed: %s", exc)
             strategy_results["board_light"] = {"ok": False, "error": str(exc)}
 
+    # --- Strategy: HN "Who is hiring?" — every post open worldwide / with visa ---
+    # (this + last month's thread; companies often publish a direct email)
+    if _hn_hiring_due():
+        strategies_run.append("hn_hiring")
+        scrape_start("hn_hiring", note="HN Who is hiring? (2 threads) — REMOTE global / visa posts")
+        try:
+            hn_jobs = _with_deadline("hn_hiring", _hn_hiring_global, seconds=300)
+            all_jobs.extend(hn_jobs)
+            strategy_results["hn_hiring"] = {"ok": True, "hits": len(hn_jobs)}
+            scrape_done("hn_hiring", hits=len(hn_jobs), samples=hn_jobs)
+        except Exception as exc:  # noqa: BLE001
+            scrape_done("hn_hiring", error=str(exc))
+            strategy_results["hn_hiring"] = {"ok": False, "error": str(exc)}
+
     # --- Strategy: employer-registry sweep (rotating slice of ~29k ATS boards) ---
     reg_cfg = _quality_config("registry_sweep")
     if is_software and reg_cfg.get("enabled", True):
         strategies_run.append("registry_sweep")
         scrape_start("registry_sweep", note=f"boards_per_cycle={reg_cfg.get('boards_per_cycle', 250)}")
         try:
-            reg = _registry_sweep(reg_cfg)
+            reg = _with_deadline(
+                "registry_sweep", _registry_sweep, reg_cfg, seconds=reg_cfg.get("max_seconds")
+            ) or {}
             reg_jobs = list(reg.get("jobs") or [])
             for j in reg_jobs:
                 j.setdefault("source", "registry_sweep")
@@ -741,7 +836,10 @@ def run_job_discovery(
         try:
             from agent.discovery.jobs.hiring_posts import find_hiring_posts
 
-            hp = find_hiring_posts(config=hp_cfg, cursor=cycle)
+            hp = _with_deadline(
+                "hiring_posts", find_hiring_posts, config=hp_cfg, cursor=cycle,
+                seconds=hp_cfg.get("max_seconds"),
+            ) or {}
             hp_jobs = list(hp.get("jobs") or [])
             all_jobs.extend(hp_jobs)
             strategy_results["hiring_posts"] = {"ok": True, "hits": len(hp_jobs), "per_source": hp.get("per_source")}

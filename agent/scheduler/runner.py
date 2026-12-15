@@ -142,6 +142,22 @@ def start_agent_process() -> dict[str, Any]:
         if candidate and pid_is_alive(candidate):
             real_pid = candidate
             break
+        if proc.poll() is not None:
+            break
+    # Do not report "running" when the worker died on start (e.g. a crash on import)
+    time.sleep(1.0)
+    if proc.poll() is not None and not pid_is_alive(read_pid() or 0):
+        tail = ""
+        try:
+            stdout_fh.flush()
+            tail = "\n".join(stdout_path.read_text(encoding="utf-8", errors="replace").splitlines()[-12:])
+        except OSError:
+            pass
+        state = load_state()
+        state["status"] = "crashed"
+        state["last_error"] = tail[-1500:]
+        save_state(state)
+        return {"ok": False, "crashed": True, "exit_code": proc.returncode, "error": tail[-1500:]}
     state = load_state()
     state["status"] = "running"
     state["started_at"] = datetime.now().isoformat()
@@ -254,6 +270,34 @@ def save_state(state: dict[str, Any]) -> None:
     tmp.replace(STATE_PATH)
 
 
+ARCHIVE_EVERY_HOURS = 12
+
+
+def _remote_companies(store: Any) -> dict[str, Any]:
+    try:
+        from agent.discovery.companies.remote_companies import run_remote_companies
+
+        return run_remote_companies(store)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+def _archive_if_due(store: Any) -> dict[str, Any]:
+    """Run ExcelStore.archive_old at most every ARCHIVE_EVERY_HOURS (it rewrites the file)."""
+    import time as _time
+
+    stamp = store.archived_seen_path.parent / ".last_archive"
+    try:
+        if _time.time() - stamp.stat().st_mtime < ARCHIVE_EVERY_HOURS * 3600:
+            return {"skipped": "not_due"}
+    except OSError:
+        pass
+    out = store.archive_old()
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(str(int(_time.time())), encoding="utf-8")
+    return out
+
+
 class AgentRunner:
     def __init__(self, intervals: dict[str, int] | None = None) -> None:
         self.log = _setup_logging(ROOT / "logs")
@@ -347,6 +391,11 @@ class AgentRunner:
         except Exception as exc:  # noqa: BLE001
             self.log.warning("expire_stale failed: %s", exc)
             results["expire_stale"] = {"ok": False, "error": str(exc)}
+        # Move finished rows to the archive workbook (at most every ARCHIVE_EVERY_HOURS)
+        try:
+            results["archive"] = _archive_if_due(self.store)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("archive failed: %s", exc)
         jobs_cfg = self._engines.get("jobs") or {}
         if engine in ("all", "jobs") and self._engine_on("jobs", True):
             self.log.info("Running intelligent multi-strategy job discovery")
@@ -375,6 +424,7 @@ class AgentRunner:
                 since=str((self._engines.get("companies") or {}).get("since", "7d")),
                 harvest=bool((self._engines.get("companies") or {}).get("harvest", False)),
             )
+            results["remote_companies"] = _remote_companies(self.store)
         if engine in ("all", "leads") and self._engine_on("leads_bridge", True):
             self.log.info("Running leads bridge")
             prompt = str(
@@ -520,7 +570,10 @@ class AgentRunner:
 
             workers = [
                 ("jobs", self.intervals["jobs"], "jobs", _jobs_worker),
-                ("ats", self.intervals["ats"], "companies", lambda: run_ats_deep_crawl(self.store)),
+                ("ats", self.intervals["ats"], "companies", lambda: {
+                    **run_ats_deep_crawl(self.store),
+                    "remote_companies": _remote_companies(self.store),  # weekly, self-throttled
+                }),
                 ("leads", self.intervals["leads"], "leads_bridge", lambda: ingest_leads_store(self.store)),
                 ("clients", self.intervals["clients"], "clients", lambda: run_client_discovery(
                     self.store,

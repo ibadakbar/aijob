@@ -76,6 +76,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Mark listings older than 3 months as expired (LinkedIn age + posted date)",
     )
     sub.add_parser(
+        "hunt-remote-companies",
+        help="Add companies that hire remotely worldwide (Remote In Tech directory) to the Companies sheet",
+    )
+    sub.add_parser(
+        "archive",
+        help="Move expired/disqualified rows older than 7 days to <workbook>_archive.xlsx",
+    )
+    sub.add_parser(
         "repair-found-at",
         help="Fix bulk-identical Discovered/Found-at times from leads checked/published dates",
     )
@@ -315,6 +323,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "expire-stale":
         print(json.dumps(store.expire_stale_opportunities(), indent=2))
+        return 0
+    if args.cmd == "hunt-remote-companies":
+        from agent.discovery.companies.remote_companies import run_remote_companies
+
+        print(json.dumps(run_remote_companies(store, force=True), indent=2, default=str))
+        return 0
+    if args.cmd == "archive":
+        print(json.dumps(store.archive_old(), indent=2))
         return 0
     if args.cmd == "repair-found-at":
         print(json.dumps(store.repair_found_at_times(), indent=2))

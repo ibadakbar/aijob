@@ -135,6 +135,11 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
     ]
     if toggles.get("reddit", True):
         adapters.append(("reddit_forhire", RedditForHireSource()))
+    if toggles.get("funding_news", True):
+        # Startups that just raised seed–Series B (they hire engineers soon after)
+        from leads.engine.sources.funding_news import FundingNewsSource
+
+        adapters.append(("funding_news", FundingNewsSource()))
     if toggles.get("web_posts", True):
         # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru
         from leads.engine.sources.web_posts import WebPostsSource
@@ -182,6 +187,7 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
             f"public_boards:{name}",
             hits=len(result.leads or []),
             samples=result.leads or [],
+            errors=result.errors or [],
         )
         taken = 0
         for lead in result.leads or []:

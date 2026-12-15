@@ -96,6 +96,7 @@ engines:
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
     sources:              # extra FREE client sources (public pages / public APIs only)
       reddit: true          # r/forhire r/hiring r/jobbit r/slavelabour + r/startups r/SaaS r/Entrepreneur r/smallbusiness
+      funding_news: true    # recently funded startups (TechCrunch / Crunchbase News / Tech.eu RSS) + their website
       web_posts: true       # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
       craigslist: false     # opt-in: Craigslist restricts automated access
     prompt: >-

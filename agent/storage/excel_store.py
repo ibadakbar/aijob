@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -232,6 +233,19 @@ _MIGRATED: set[str] = getattr(sys, "_ujfa_migrated_workbooks", None) or set()
 sys._ujfa_migrated_workbooks = _MIGRATED  # type: ignore[attr-defined]
 # Page reads wait this long for the lock, then read the last complete file.
 READ_LOCK_WAIT_S = 5
+
+
+# Finished rows older than this move to <name>_archive.xlsx (see ExcelStore.archive_old).
+ARCHIVE_AFTER_DAYS = 7
+ARCHIVE_STATUSES = ("expired", "disqualified")
+
+
+def load_archived_seen(path: Path) -> dict[str, list]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return {"urls": list(data.get("urls") or []), "pairs": [tuple(x) for x in data.get("pairs") or []]}
+    except (OSError, ValueError, AttributeError):
+        return {"urls": [], "pairs": []}
 
 
 class ExcelStore:
@@ -672,6 +686,160 @@ class ExcelStore:
         raise PermissionError(
             f"Could not replace {self.path}; wrote fallback {fallback}. Close Excel and retry."
         )
+
+    # ------------------------------------------------------------------ archive
+    @property
+    def archive_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}_archive.xlsx")
+
+    @property
+    def archived_seen_path(self) -> Path:
+        """Links / company+title of archived rows, so the agent never re-adds them."""
+        return self.path.parent / "tmp" / "archived_seen.json"
+
+    def archive_old(
+        self,
+        *,
+        older_than_days: int = ARCHIVE_AFTER_DAYS,
+        statuses: Iterable[str] = ARCHIVE_STATUSES,
+    ) -> dict[str, int]:
+        """Move finished rows (expired / disqualified, older than N days) to
+        ``<name>_archive.xlsx`` and thin Discovery History (latest "updated" per row).
+
+        Keeps the live workbook small: every read/write loads the whole file, and a
+        multi-MB workbook made the agent hold the lock long enough for the dashboard
+        to time out. Archived links are remembered in ``tmp/archived_seen.json``.
+        """
+        self.ensure_workbook()
+        lock = self._lock()
+        if lock:
+            with lock:
+                return self._archive_unlocked(older_than_days, {s.lower() for s in statuses})
+        return self._archive_unlocked(older_than_days, {s.lower() for s in statuses})
+
+    def _archive_unlocked(self, older_than_days: int, statuses: set[str]) -> dict[str, int]:
+        from agent.models.opportunity import parse_datetime_flexible
+
+        cutoff = datetime.now() - timedelta(days=older_than_days)
+        wb = load_workbook(self.path)
+        moved: dict[str, list[list[Any]]] = {}
+        headers_of: dict[str, list[Any]] = {}
+        archived_ids: set[str] = set()
+        seen_urls: set[str] = set()
+        seen_pairs: set[tuple[str, str]] = set()
+        stats = {"rows_archived": 0, "history_trimmed": 0}
+
+        def _old(row: list[Any], h: list[Any]) -> bool:
+            for col in ("Discovered Date", "Posted Date"):
+                if col in h:
+                    dt = parse_datetime_flexible(row[h.index(col)])
+                    if dt:
+                        return dt.replace(tzinfo=None) < cutoff
+            return True  # finished and undated: archive
+
+        for ws in wb.worksheets:
+            if ws.title == "Discovery History":
+                continue
+            h = [c.value for c in ws[1]]
+            if "ID" not in h or "Status" not in h:
+                continue
+            id_i, st_i = h.index("ID"), h.index("Status")
+            keep: list[list[Any]] = []
+            out: list[list[Any]] = []
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                row = list(row)
+                if not any(v not in (None, "") for v in row):
+                    continue
+                if str(row[st_i] or "").strip().lower() in statuses and _old(row, h):
+                    out.append(row)
+                    archived_ids.add(str(row[id_i] or ""))
+                    if "Source URL" in h and row[h.index("Source URL")]:
+                        seen_urls.add(str(row[h.index("Source URL")]).rstrip("/"))
+                    if "Company" in h and "Role / Project Title" in h:
+                        seen_pairs.add(
+                            (norm_key(str(row[h.index("Company")] or "")),
+                             norm_key(str(row[h.index("Role / Project Title")] or "")))
+                        )
+                else:
+                    keep.append(row)
+            if out:
+                self._rewrite_rows(ws, keep)
+                moved[ws.title] = out
+                headers_of[ws.title] = h
+                if ws.title == "All Opportunities":
+                    stats["rows_archived"] = len(out)
+
+        if "Discovery History" in wb.sheetnames:
+            ws = wb["Discovery History"]
+            h = [c.value for c in ws[1]]
+            try:
+                id_i, ch_i = h.index("Opportunity ID"), h.index("Change Type")
+            except ValueError:
+                id_i = ch_i = -1
+            if id_i >= 0:
+                rows = [list(r) for r in ws.iter_rows(min_row=2, values_only=True) if any(r)]
+                last_update: dict[str, int] = {}
+                for i, r in enumerate(rows):
+                    if str(r[ch_i] or "").strip().lower() == "updated":
+                        last_update[str(r[id_i] or "")] = i
+                keep, out = [], []
+                for i, r in enumerate(rows):
+                    oid = str(r[id_i] or "")
+                    if oid in archived_ids:
+                        out.append(r)
+                    elif str(r[ch_i] or "").strip().lower() == "updated" and last_update.get(oid) != i:
+                        stats["history_trimmed"] += 1  # older duplicate "updated" entry
+                    else:
+                        keep.append(r)
+                if len(keep) != len(rows):
+                    self._rewrite_rows(ws, keep)
+                if out:
+                    moved["Discovery History"] = out
+                    headers_of["Discovery History"] = h
+
+        if not moved and not stats["history_trimmed"]:
+            wb.close()
+            return stats
+        if moved:
+            self._append_to_archive(moved, headers_of)
+            self._remember_archived(seen_urls, seen_pairs)
+        self._atomic_save(wb)
+        return stats
+
+    @staticmethod
+    def _rewrite_rows(ws: Any, rows: list[list[Any]]) -> None:
+        if ws.max_row > 1:
+            ws.delete_rows(2, ws.max_row - 1)
+        for r in rows:
+            ws.append(r)
+
+    def _append_to_archive(self, moved: dict[str, list[list[Any]]], headers_of: dict[str, list[Any]]) -> None:
+        ap = self.archive_path
+        if ap.is_file():
+            awb = load_workbook(ap)
+        else:
+            awb = Workbook()
+            awb.remove(awb.active)
+        for title, rows in moved.items():
+            if title in awb.sheetnames:
+                aws = awb[title]
+            else:
+                aws = awb.create_sheet(title)
+                aws.append(headers_of[title])
+                self._style_header(aws)
+            for r in rows:
+                aws.append(r)
+        tmp = ap.with_suffix(".xlsx.tmp")
+        awb.save(tmp)
+        tmp.replace(ap)
+
+    def _remember_archived(self, urls: set[str], pairs: set[tuple[str, str]]) -> None:
+        p = self.archived_seen_path
+        data = load_archived_seen(p)
+        data["urls"] = sorted(set(data["urls"]) | urls)
+        data["pairs"] = sorted({tuple(x) for x in data["pairs"]} | pairs)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data), encoding="utf-8")
 
     def backup(self, label: str = "auto") -> Path:
         self.ensure_workbook()
