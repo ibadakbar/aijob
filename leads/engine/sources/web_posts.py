@@ -69,6 +69,22 @@ X_PHRASES = (  # loose on purpose: several quoted phrases return nothing for sit
 )
 X_PER_RUN = 4
 
+# Job-change signals: a company that just got its first CTO / engineering lead usually
+# builds the team next. Found as public LinkedIn posts via search.
+SIGNAL_PHRASES = (
+    '"excited to join" "as CTO"',
+    '"joined as CTO"',
+    '"as our new CTO"',
+    '"new head of engineering"',
+    '"first engineering hire"',
+    '"building out the engineering team"',
+    '"building our engineering team" startup',
+    '"as founding engineer" hiring',
+    '"new VP of engineering"',
+    '"scaling the tech team" hiring',
+)
+SIGNAL_PER_RUN = 2
+
 
 def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str]:
     """Rotate through every site x phrase combination so all get covered over a few runs,
@@ -77,6 +93,9 @@ def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str
     x_qs = [f"site:x.com {p}" for p in X_PHRASES]
     xs = (day * X_PER_RUN) % len(x_qs)
     x_pick = (x_qs[xs:] + x_qs[:xs])[:X_PER_RUN]
+    s_qs = [f"site:linkedin.com/posts {p}" for p in SIGNAL_PHRASES]
+    ss = (day * SIGNAL_PER_RUN) % len(s_qs)
+    x_pick += (s_qs[ss:] + s_qs[:ss])[:SIGNAL_PER_RUN]
     combos = [f"site:{site} {phrase}" for site in SITES for phrase in PHRASES]
     start = (day * per_run) % len(combos)
     rotated = [q for q in combos[start:] + combos[:start] if q not in x_pick]
@@ -120,6 +139,42 @@ def _x_hiring_post(text: str) -> bool:
     return bool(_X_HIRING.search(text)) and not _X_SELF_PROMO.search(text)
 
 
+_TEAM_SIGNAL = re.compile(
+    r"(?i)\b(?:join(?:ed|ing)?|start(?:ed|ing)?|welcom\w*|announc\w*|promot\w*)\b[^.\n]{0,60}"
+    r"\b(?:cto|chief\s+technology\s+officer|head\s+of\s+engineering|vp\s+(?:of\s+)?engineering|"
+    r"engineering\s+(?:lead|manager)|founding\s+engineer|technical\s+co-?founder)\b|"
+    r"\b(?:building|build(?:ing)?\s+out|scaling|grow(?:ing)?)\s+(?:out\s+)?(?:our|the|a)\s+"
+    r"(?:engineering|tech|dev(?:elopment)?|product)\s+team\b|\bfirst\s+engineering\s+hire\b"
+)
+
+
+def _team_signal_post(text: str) -> bool:
+    """A new technical leader / team-building announcement (not someone job-hunting)."""
+    return bool(_TEAM_SIGNAL.search(text)) and not re.search(
+        r"(?i)\bopen\s+to\s+work\b|\blooking\s+for\s+(?:a\s+)?(?:new\s+)?(?:role|job|position)\b", text
+    )
+
+
+def signal_to_lead(url: str, title: str, snippet: str):
+    text = f"{title}\n{snippet}"
+    if "linkedin.com/" not in url.lower() or not _team_signal_post(text):
+        return None
+    lead = build_post_lead(
+        source="web_posts_signal",
+        company=_company_from(url, title, "LinkedIn"),
+        title=f"New tech leader / team building — {title or snippet[:100]}"[:200],
+        body=snippet,
+        url=url,
+        evidence_summary="Public LinkedIn post: new CTO / engineering lead or team build-out (hiring usually follows)",
+        raw={"via": "web_search", "site": "LinkedIn", "signal": "team_building"},
+        risks="Signal, not a job post: congratulate + offer specific help; they may hire locally or not yet",
+    )
+    if lead is not None:
+        lead.lead_type = "client"  # type: ignore[assignment]
+        lead.next_action = "Comment/congratulate on the post, then DM the new leader with a short, specific offer."
+    return lead
+
+
 def result_to_lead(item: dict[str, Any]):
     url = str(item.get("href") or item.get("link") or item.get("url") or "").strip()
     title = str(item.get("title") or "").strip()
@@ -128,6 +183,8 @@ def result_to_lead(item: dict[str, Any]):
         return None
     text = f"{title}\n{snippet}"
     label = _label_for(url)
+    if label == "LinkedIn" and not is_client_post(text):
+        return signal_to_lead(url, title, snippet)
     # X: company "we're hiring" posts count too (not only "I need a freelancer")
     if not is_client_post(text) and not (label == "X" and _x_hiring_post(text)):
         return None

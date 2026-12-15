@@ -407,6 +407,23 @@ def _hn_hiring_global() -> list[dict[str, Any]]:
     return out
 
 
+DORKS_PER_ROUND = 8
+
+
+def _google_dork_round(cycle: int) -> dict[str, Any]:
+    """Profile-built site: searches (LinkedIn Jobs, Indeed, Greenhouse, Lever, Ashby,
+    Workable, careers pages). Each round takes the next 8 from the pool so the whole
+    pool is covered every few rounds instead of repeating the same searches."""
+    from agent.discovery.jobs.google_dorks import build_dork_pool, pick_dorks, run_google_dork_search
+    from agent.profile.loader import get_active_profile
+
+    pool = build_dork_pool(get_active_profile())
+    dorks = pick_dorks(pool, cycle, DORKS_PER_ROUND)
+    out = run_google_dork_search(dorks=dorks, limit=40, per_dork=8, max_dorks=DORKS_PER_ROUND)
+    out["pool_size"] = len(pool)
+    return out
+
+
 def _registry_sweep(cfg: dict[str, Any]) -> dict[str, Any]:
     """Read the next slice of the employer registry (career-ops boards, CC BY 4.0)."""
     from agent.profile.loader import get_active_profile
@@ -749,7 +766,7 @@ def run_job_discovery(
             if dry_streak >= 1:
                 vol_sources = (
                     "arbeitnow,remoteok,weworkremotely,landingjobs,"
-                    "himalayas,jobicy,workingnomads,hackernews_whoishiring"
+                    "himalayas,jobicy,workingnomads,hackernews_whoishiring,hn_jobs,rss_boards"
                 )
                 vol_timeout = min(visa_volume_timeout, 300)
                 use_full_volume = False
@@ -793,6 +810,30 @@ def run_job_discovery(
 
     # --- Strategy: HN "Who is hiring?" — every post open worldwide / with visa ---
     # (this + last month's thread; companies often publish a direct email)
+    if bool(_quality_config("google_dork").get("enabled", True)):
+        strategies_run.append("google_dork")
+        scrape_start("google_dork", note=f"{DORKS_PER_ROUND} site: searches from your profile (rotating)")
+        try:
+            gd = _with_deadline("google_dork", _google_dork_round, cycle, seconds=600)
+            gd_jobs = list(gd.get("hits") or [])
+            all_jobs.extend(gd_jobs)
+            strategy_results["google_dork"] = {
+                "ok": True,
+                "hits": len(gd_jobs),
+                "backends": gd.get("backends") or [],
+                "pool": gd.get("pool_size"),
+            }
+            empty_all = not gd_jobs and (gd.get("errors") or [])
+            scrape_done(
+                "google_dork",
+                hits=len(gd_jobs),
+                samples=gd_jobs,
+                errors=list(gd.get("errors") or []) if empty_all else None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            scrape_done("google_dork", error=str(exc))
+            strategy_results["google_dork"] = {"ok": False, "error": str(exc)}
+
     if _hn_hiring_due():
         strategies_run.append("hn_hiring")
         scrape_start("hn_hiring", note="HN Who is hiring? (2 threads) — REMOTE global / visa posts")

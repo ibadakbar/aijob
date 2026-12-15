@@ -2,7 +2,7 @@
 """Google-dork job listing search from Looking-for / titles.
 
 Backends (auto): Google CSE → SerpAPI → ddgs (Bing/DDG).
-Env: GOOGLE_API_KEY + GOOGLE_CSE_ID | SERPAPI_KEY | DDGS_BACKEND=bing
+Env: SERPAPI_KEY (optional, monthly budget SERPAPI_MONTHLY_LIMIT) | DDGS_BACKEND=bing
 
 Usage:
   python tools/google_dork_search.py --query "CFO OR Finance Manager" --limit 20

@@ -23,6 +23,23 @@ from agent.scoring.scores import score_client
 log = logging.getLogger("opportunity_agent")
 
 
+
+def _due(name: str, hours: float) -> bool:
+    """True (and stamps now) when ``name`` has not run in the last ``hours``."""
+    import time as _t
+
+    try:
+        from agent.profile.workspace import workspace_dir
+
+        stamp = workspace_dir() / "tmp" / f".last_{name}"
+        if stamp.is_file() and _t.time() - stamp.stat().st_mtime < hours * 3600:
+            return False
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(str(int(_t.time())), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
 def _lead_to_client_record(lead: Any) -> OpportunityRecord | None:
     company = str(getattr(lead, "company", "") or "").strip()
     title = str(getattr(lead, "title", "") or "").strip()
@@ -145,6 +162,31 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
         from leads.engine.sources.web_posts import WebPostsSource
 
         adapters.append(("web_posts", WebPostsSource()))
+    # Slower-moving sources: at most every few hours (stamp in the workspace tmp/)
+    if toggles.get("shopify_community", True) and _due("shopify_community", 6):
+        from leads.engine.sources.shopify_community import ShopifyCommunitySource
+
+        adapters.append(("shopify_community", ShopifyCommunitySource()))
+    if toggles.get("launches", True) and _due("launches", 6):
+        # Show HN + Product Hunt launches from the last 14 days (teams that just shipped)
+        from leads.engine.sources.launches import LaunchesSource
+
+        adapters.append(("launches", LaunchesSource()))
+    if toggles.get("github_bounties", True) and _due("github_bounties", 12):
+        # Paid Algora bounties on GitHub issues (TypeScript / JavaScript, $100+)
+        from leads.engine.sources.github_bounties import GitHubBountiesSource
+
+        adapters.append(("github_bounties", GitHubBountiesSource()))
+    if toggles.get("tenders", True) and _due("tenders", 12):
+        # UK Contracts Finder + Find a Tender, EU TED: software/web tenders, small values
+        from leads.engine.sources.tenders import TendersSource
+
+        adapters.append(("tenders", TendersSource()))
+    if toggles.get("shopify_stores", True) and _due("shopify_stores", 24):
+        # "powered by Shopify" stores by niche x market (cold, capped)
+        from leads.engine.sources.shopify_stores import ShopifyStoresSource
+
+        adapters.append(("shopify_stores", ShopifyStoresSource()))
     if toggles.get("craigslist", False):  # opt-in: Craigslist restricts automated access
         from leads.engine.sources.craigslist_gigs import CraigslistGigsSource
 

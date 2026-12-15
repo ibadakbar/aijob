@@ -1,19 +1,27 @@
 """Google-dork listing discovery from Looking-for / titles (any profession).
 
 Builds ``site:`` queries (LinkedIn Jobs, Indeed, Greenhouse, Ashby, Lever, …)
-and runs them via (in order):
-  1. Google Programmable Search (GOOGLE_API_KEY + GOOGLE_CSE_ID)
-  2. SerpAPI (SERPAPI_KEY)
-  3. DuckDuckGo / multi-engine via ``ddgs`` (no key)
+and runs them via:
+  1. SerpAPI (real Google results) when SERPAPI_KEY is set — only for the first
+     SERPAPI_PER_RUN searches of a run and within a monthly budget
+     (SERPAPI_MONTHLY_LIMIT, default 90), so the free allowance lasts the month
+  2. Free multi-engine search via ``ddgs`` (Bing / DuckDuckGo / Yahoo) otherwise
+
+(Google's own Custom Search JSON API is closed to new customers and shuts down on
+2027-01-01, so it is not used.)
 
 Hits are normalized to the same scrape-hit shape as JobSpy / freehire.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
+import time
+from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -144,6 +152,42 @@ def build_dorks(
     return out
 
 
+def _role_groups(profile: Any, size: int = 3) -> list[str]:
+    """Quoted title groups: ("Full Stack Developer" OR "React Developer" OR ...).
+    Target titles first; else the Looking-for list split on OR — never a bare
+    unquoted OR-salad (Google reads 'Full Stack OR Frontend Engineer' wrongly)."""
+    titles = [str(t).strip() for t in (getattr(profile, "target_titles", None) or []) if str(t).strip()]
+    if not titles:
+        looking = str(getattr(profile, "looking_for", "") or "")
+        titles = [t.strip() for t in re.split(r"\s+OR\s+|\|", looking, flags=re.I) if t.strip()]
+    titles = list(dict.fromkeys(titles))[:12]
+    groups = []
+    for i in range(0, len(titles), size):
+        chunk = [f'"{t}"' if " " in t or any(c in t for c in ".-/") else t for t in titles[i : i + size]]
+        groups.append("(" + " OR ".join(chunk) + ")" if len(chunk) > 1 else chunk[0])
+    return groups
+
+
+def build_dork_pool(profile: Any) -> list[str]:
+    """Every target site x each title group, plus a careers-page search per group.
+    Best first: the first title group on the big boards leads the list."""
+    groups = _role_groups(profile)
+    pool: list[str] = []
+    for group in groups:
+        for site in _SITE_TARGETS:
+            pool.append(f"site:{site} {group} ({_MOBILITY})")
+        pool.append(f'{group} ("we\'re hiring" OR "we are hiring" OR "join our team") ({_MOBILITY})')
+    return list(dict.fromkeys(pool))
+
+
+def pick_dorks(pool: list[str], cursor: int, n: int = 8) -> list[str]:
+    """Rotate through the pool: each run takes the next ``n`` searches."""
+    if not pool:
+        return []
+    start = (cursor * n) % len(pool)
+    return (pool[start:] + pool[:start])[: min(n, len(pool))]
+
+
 def build_dorks_from_profile(profile: Any) -> list[str]:
     return build_dorks(
         looking_for=str(getattr(profile, "looking_for", "") or ""),
@@ -161,7 +205,26 @@ def _host(url: str) -> str:
         return ""
 
 
+_NOT_A_COMPANY = re.compile(r"(?i)^(?:remote(?:\s+work)?|hybrid|on-?site|full[- ]time|contract|ref\b.*|linkedin|indeed|jobs?)\b")
+
+
+def _company_from_url(url: str) -> str:
+    """LinkedIn job links carry the company: /jobs/view/<title>-at-<company>-<id>."""
+    m = re.search(r"/jobs/view/[^/?#]*?-at-([a-z0-9-]+?)-\d{6,}", url, re.I)
+    if not m:
+        return ""
+    return m.group(1).replace("-", " ").strip().title()
+
+
 def _guess_company(title: str, url: str) -> str:
+    from_url = _company_from_url(url)
+    if from_url:
+        return from_url
+    guess = _guess_company_from_title(title, url)
+    return "" if _NOT_A_COMPANY.match(guess or "") else guess
+
+
+def _guess_company_from_title(title: str, url: str) -> str:
     # "Role at Company - LinkedIn" / "Company hiring Role"
     for sep in (" at ", " - ", " | ", " – ", " — "):
         if sep in title:
@@ -268,32 +331,83 @@ def _hit_from_result(item: dict[str, Any], *, dork: str, backend: str) -> dict[s
     }
 
 
-def _search_google_cse(query: str, *, num: int = 8) -> list[dict[str, Any]]:
-    key = (os.environ.get("GOOGLE_API_KEY") or "").strip()
-    cx = (os.environ.get("GOOGLE_CSE_ID") or os.environ.get("GOOGLE_CX") or "").strip()
-    if not key or not cx:
-        return []
-    url = "https://www.googleapis.com/customsearch/v1"
-    params = {"key": key, "cx": cx, "q": query, "num": min(num, 10)}
-    with httpx.Client(timeout=25.0) as client:
-        r = client.get(url, params=params)
-        r.raise_for_status()
-        data = r.json()
-    out = []
-    for item in data.get("items") or []:
-        out.append(
-            {
-                "title": item.get("title"),
-                "link": item.get("link"),
-                "snippet": item.get("snippet"),
-            }
-        )
-    return out
+SERPAPI_PER_RUN = 2          # best searches of each run go to real Google results
+SERPAPI_MONTHLY_DEFAULT = 90  # stay under a small free monthly allowance
+PAUSE_BETWEEN_SEARCHES = 3.0  # seconds — free engines block bursts
+
+
+def _setting(name: str) -> str:
+    """Env var, else Streamlit Secrets, else .env (keys never live in code)."""
+    val = (os.environ.get(name) or "").strip()
+    if val:
+        return val
+    try:
+        import streamlit as st
+
+        val = str(st.secrets.get(name, "") or "").strip()
+        if val:
+            return val
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        env = Path(__file__).resolve().parents[3] / ".env"
+        for line in env.read_text(encoding="utf-8").splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and k.strip() == name:
+                return v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def _usage_path() -> Path:
+    from agent.profile.workspace import workspace_dir
+
+    return workspace_dir() / "tmp" / "serpapi_usage.json"
+
+
+def serpapi_left() -> int:
+    """SerpAPI searches still allowed this month (0 when no key / used up)."""
+    if not _setting("SERPAPI_KEY"):
+        return 0
+    try:
+        limit = int(_setting("SERPAPI_MONTHLY_LIMIT") or SERPAPI_MONTHLY_DEFAULT)
+    except ValueError:
+        limit = SERPAPI_MONTHLY_DEFAULT
+    month = date.today().strftime("%Y-%m")
+    try:
+        data = json.loads(_usage_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if data.get("month") != month:
+        return limit
+    if data.get("exhausted"):
+        return 0
+    return max(0, limit - int(data.get("used") or 0))
+
+
+def _serpapi_count(*, exhausted: bool = False) -> None:
+    month = date.today().strftime("%Y-%m")
+    p = _usage_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if data.get("month") != month:
+        data = {"month": month, "used": 0}
+    data["used"] = int(data.get("used") or 0) + (0 if exhausted else 1)
+    if exhausted:
+        data["exhausted"] = True
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _search_serpapi(query: str, *, num: int = 8) -> list[dict[str, Any]]:
-    key = (os.environ.get("SERPAPI_KEY") or "").strip()
-    if not key:
+    key = _setting("SERPAPI_KEY")
+    if not key or serpapi_left() <= 0:
         return []
     params = {
         "engine": "google",
@@ -304,8 +418,12 @@ def _search_serpapi(query: str, *, num: int = 8) -> list[dict[str, Any]]:
     }
     with httpx.Client(timeout=30.0) as client:
         r = client.get("https://serpapi.com/search.json", params=params)
+        if r.status_code in (401, 403, 429):
+            _serpapi_count(exhausted=True)  # bad key or allowance used up: free search for the month
+            raise RuntimeError(f"SerpAPI HTTP {r.status_code}")
         r.raise_for_status()
         data = r.json()
+    _serpapi_count()
     out = []
     for item in data.get("organic_results") or []:
         out.append(
@@ -364,36 +482,33 @@ def _search_ddgs(query: str, *, num: int = 8) -> list[dict[str, Any]]:
     return []
 
 
+def free_engine_query(dork: str) -> str:
+    """Free engines time out on long OR chains: keep site + titles, swap the long
+    remote/visa clause for a single word (the quality gate checks remote/visa later)."""
+    short = dork.replace(f"({_MOBILITY})", "remote")
+    return re.sub(r"\s+", " ", short).strip()
+
+
 def search_dork(
     dork: str,
     *,
     num: int = 8,
     prefer: str | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Run one dork; return (raw results, backend_name)."""
-    order = []
-    prefer = (prefer or os.environ.get("GOOGLE_DORK_BACKEND") or "").strip().casefold()
-    if prefer in ("cse", "google_cse", "google"):
-        order = ["cse", "serpapi", "ddgs"]
-    elif prefer in ("serpapi", "serp"):
-        order = ["serpapi", "cse", "ddgs"]
-    else:
-        # Prefer keyed Google when configured, else ddgs
-        if (os.environ.get("GOOGLE_API_KEY") and (os.environ.get("GOOGLE_CSE_ID") or os.environ.get("GOOGLE_CX"))):
-            order = ["cse", "serpapi", "ddgs"]
-        elif os.environ.get("SERPAPI_KEY"):
-            order = ["serpapi", "cse", "ddgs"]
-        else:
-            order = ["ddgs", "cse", "serpapi"]
+    """Run one dork; return (raw results, backend_name).
+
+    ``prefer="serpapi"`` tries real Google results first (budget permitting);
+    otherwise the free engines only.
+    """
+    prefer = (prefer or "").strip().casefold()
+    order = ["serpapi", "ddgs"] if prefer in ("serpapi", "serp") and serpapi_left() > 0 else ["ddgs"]
 
     for backend in order:
         try:
-            if backend == "cse":
-                rows = _search_google_cse(dork, num=num)
-            elif backend == "serpapi":
+            if backend == "serpapi":
                 rows = _search_serpapi(dork, num=num)
             else:
-                rows = _search_ddgs(dork, num=num)
+                rows = _search_ddgs(free_engine_query(dork), num=num)
             if rows:
                 return rows, backend
         except Exception as exc:  # noqa: BLE001
@@ -434,10 +549,12 @@ def run_google_dork_search(
     backends_used: list[str] = []
     errors: list[str] = []
 
-    for dork in dorks:
+    for i, dork in enumerate(dorks):
         if len(hits) >= limit:
             break
-        raw, backend = search_dork(dork, num=per_dork)
+        if i:
+            time.sleep(PAUSE_BETWEEN_SEARCHES)
+        raw, backend = search_dork(dork, num=per_dork, prefer="serpapi" if i < SERPAPI_PER_RUN else None)
         if backend != "none" and backend not in backends_used:
             backends_used.append(backend)
         if not raw:

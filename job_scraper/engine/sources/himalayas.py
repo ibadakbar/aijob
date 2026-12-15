@@ -2,6 +2,10 @@
 
 GET https://himalayas.app/jobs/api/search?q=…  (or /jobs/api?limit=20)
 Empty locationRestrictions ≈ worldwide. Attribute the source when presenting.
+
+Each query runs in three modes: ``worldwide=true`` (no location limit),
+``country=<home>`` (jobs whose allowed countries include the candidate's country,
+e.g. Pakistan) and the plain search.
 """
 
 from __future__ import annotations
@@ -17,6 +21,21 @@ from ..sponsorship import classify_sponsorship
 from .base import FetchResult, SourceAdapter, SourceMeta
 
 SEARCH = "https://himalayas.app/jobs/api/search?q={q}"
+HOME_COUNTRY = "Pakistan"
+
+
+def _location_label(locs: list[str], mode: str, home: str) -> str:
+    """Short, honest location text. Long country lists are summarised so they do not
+    trip country filters (e.g. a 150-country list that happens to include India)."""
+    if not locs:
+        return "Worldwide"
+    if mode == "country" and home in locs:
+        if len(locs) == 1:
+            return home
+        return f"Remote — open to {home} + {len(locs) - 1} other countries"
+    if len(locs) > 8:
+        return f"Remote — {len(locs)} countries"
+    return ", ".join(locs)
 LIST = "https://himalayas.app/jobs/api?limit=20"
 
 _DEFAULT_QUERIES = ("React", "Next.js", "TypeScript", "Full Stack", "Frontend")
@@ -35,6 +54,7 @@ class HimalayasSource(SourceAdapter):
         role_filter: bool = True,
         max_jobs: int = 40,
         queries: list[str] | None = None,
+        home_country: str | None = HOME_COUNTRY,
         **_: Any,
     ) -> FetchResult:
         jobs: list[NormalizedJob] = []
@@ -42,8 +62,16 @@ class HimalayasSource(SourceAdapter):
         seen: set[str] = set()
         qlist = [q for q in (queries or list(_DEFAULT_QUERIES)) if str(q).strip()][:5] or [""]
 
-        for q in qlist:
-            url = SEARCH.format(q=quote(str(q).strip())) if str(q).strip() else LIST
+        modes: list[tuple[str, str]] = [("worldwide", "&worldwide=true")]
+        if home_country:
+            modes.append(("country", f"&country={quote(home_country)}"))
+        modes.append(("plain", ""))
+        plan = [(q, m, extra) for m, extra in modes for q in qlist]
+
+        for q, mode, extra in plan:
+            if len(jobs) >= max_jobs:
+                break
+            url = (SEARCH.format(q=quote(str(q).strip())) + extra) if str(q).strip() else LIST
             try:
                 data = fetch_json(url)
             except Exception as exc:  # noqa: BLE001
@@ -71,11 +99,16 @@ class HimalayasSource(SourceAdapter):
                         for k in ("react", "typescript", "javascript", "frontend", "full-stack", "fullstack")
                     ):
                         continue
-                locs = row.get("locationRestrictions") or []
-                loc = ", ".join(str(x) for x in locs if x) or "Worldwide"
+                locs = [str(x) for x in (row.get("locationRestrictions") or []) if x]
+                loc = _location_label(locs, mode, home_country or "")
                 desc = strip_html(row.get("description") or "")
-                if loc == "Worldwide" or not locs:
+                if not locs:
                     desc = (desc + "\n\nWorldwide / remote (Himalayas listing).").strip()
+                elif home_country and home_country in locs and len(locs) > 1:
+                    desc = (
+                        desc + f"\n\nRemote — hires internationally; {home_country} is on the "
+                        f"employer's list of {len(locs)} allowed countries (Himalayas)."
+                    ).strip()
                 published = _pub_date(row.get("pubDate"))
                 workplace = detect_workplace(loc, desc, explicit="remote")
                 country = detect_country(loc, desc)
@@ -99,7 +132,7 @@ class HimalayasSource(SourceAdapter):
                         sponsorship=sponsorship,
                         status="open",
                         source_job_id=gid or None,
-                        raw={"board": "himalayas", "seniority": row.get("seniority")},
+                        raw={"board": "himalayas", "seniority": row.get("seniority"), "mode": mode},
                     )
                 )
                 if len(jobs) >= max_jobs:

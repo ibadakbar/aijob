@@ -28,6 +28,7 @@ FEEDS: dict[str, str] = {
     "TechCrunch startups": "https://techcrunch.com/category/startups/feed/",
     "Crunchbase News": "https://news.crunchbase.com/feed/",
     "Tech.eu": "https://tech.eu/feed/",
+    "Sifted": "https://sifted.eu/feed",  # European startups (EU-Startups blocks bots: Cloudflare)
 }
 MAX_AGE_DAYS = 30
 # Early rounds hire hands-on engineers; mega-rounds and VC funds are not leads.

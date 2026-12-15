@@ -144,6 +144,7 @@ def apply_quality_gates(
     screen = _Screen.load()
     history = HistoryIndex(existing_rows or [])
     uk_register = _UkRegister()
+    nl_register = _NlRegister()
 
     for rec in records:
         url = (rec.source_url or "").rstrip("/")
@@ -297,6 +298,10 @@ def apply_quality_gates(
         if is_job and _is_uk(rec) and uk_register.on(rec.company):
             add_note(rec, "uk_sponsor_register=yes")
             counts["uk_register"] = counts.get("uk_register", 0) + 1
+        # Netherlands IND recognised-sponsor register (same rule: evidence, not admission)
+        if is_job and _is_nl(rec) and nl_register.on(rec.company):
+            add_note(rec, "nl_sponsor_register=yes")
+            counts["nl_register"] = counts.get("nl_register", 0) + 1
 
         # Rescore with hireability rules
         score_opportunity(rec)
@@ -424,6 +429,37 @@ def _is_uk(rec: OpportunityRecord) -> bool:
     if c in ("gb", "uk", "united kingdom", "england", "scotland", "wales"):
         return True
     return not c and bool(re.search(r"\b(united kingdom|london|manchester|edinburgh|uk)\b", rec.location or "", re.I))
+
+
+def _is_nl(rec: OpportunityRecord) -> bool:
+    c = (rec.country or "").strip().lower()
+    if c in ("nl", "netherlands", "the netherlands", "holland"):
+        return True
+    return not c and bool(
+        re.search(r"\b(netherlands|amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag)\b", rec.location or "", re.I)
+    )
+
+
+class _NlRegister:
+    """Loads the IND recognised-sponsor register on first NL row (cached weekly)."""
+
+    def __init__(self) -> None:
+        self._names: Any = None
+
+    def on(self, company: str) -> bool:
+        if self._names is None:
+            try:
+                from job_scraper.engine.nl_sponsors import ensure_register, load_sponsor_names
+
+                ensure_register()
+                self._names = load_sponsor_names()
+            except Exception:  # noqa: BLE001
+                self._names = frozenset()
+        if not self._names:
+            return False
+        from job_scraper.engine.nl_sponsors import company_on_nl_register
+
+        return company_on_nl_register(company, self._names)
 
 
 class _UkRegister:

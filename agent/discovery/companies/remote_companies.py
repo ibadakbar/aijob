@@ -7,6 +7,9 @@ profile become "company" rows (Companies sheet) with their careers link; the con
 chain then looks for a published email on their site.
 
 One 2–3 MB download of the repo archive, at most once a week (cached in the workspace).
+
+Second list: yanirs/established-remote ("established remote companies hiring globally"),
+a README table with each company's website, tech stack and jobs page.
 """
 
 from __future__ import annotations
@@ -97,6 +100,77 @@ def load_directory(cache: Path) -> list[dict[str, Any]]:
     return out
 
 
+ESTABLISHED_URL = "https://raw.githubusercontent.com/yanirs/established-remote/master/README.md"
+_MD_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+def parse_established(md: str) -> list[dict[str, Any]]:
+    """Rows of the established-remote table: Company | Business | Tech | Comp | Jobs."""
+    out = []
+    for line in md.splitlines():
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) < 5 or set(cells[1].strip()) <= {"-", " "}:
+            continue
+        m = _MD_LINK.search(cells[0])
+        if not m:
+            continue
+        jobs = ""
+        for label, href in _MD_LINK.findall(cells[4]):
+            if label.strip().lower() in ("jobs", "careers", "job page"):
+                jobs = href
+                break
+        name = m.group(1).strip()
+        out.append(
+            {
+                "title": name,
+                "slug": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"),
+                "website": m.group(2).strip(),
+                "region": "worldwide",
+                "remote_policy": "fully remote (hires globally)",
+                "technologies": _tech_list(cells[2]),
+                "blurb": cells[1],
+                "apply_url": jobs,
+                "list": "established-remote",
+            }
+        )
+    return out
+
+
+def load_established(cache: Path) -> list[dict[str, Any]]:
+    try:
+        if time.time() - cache.stat().st_mtime < REFRESH_DAYS * 86400:
+            return json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    from job_scraper.engine.http import UA
+
+    req = urllib.request.Request(ESTABLISHED_URL, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        out = parse_established(resp.read().decode("utf-8", "replace"))
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out), encoding="utf-8")
+    return out
+
+
+def _host_key(c: dict[str, Any]) -> str:
+    w = str(c.get("website") or "").lower()
+    w = re.sub(r"^https?://(www\.)?", "", w).split("/")[0]
+    return w or str(c.get("title") or "").lower()
+
+
+def merge_lists(*lists: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out = []
+    for lst in lists:
+        for c in lst:
+            k = _host_key(c)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(c)
+    return out
+
+
 def _profile_tech(profile: Any) -> set[str]:
     words: set[str] = set()
     for s in list(getattr(profile, "skills", None) or []) + list(getattr(profile, "keywords", None) or []):
@@ -116,6 +190,12 @@ def matches(company: dict[str, Any], tech: set[str]) -> bool:
     if "worldwide" not in str(company.get("region") or "").lower():
         return False
     return not tech or overlap(company, tech) > 0
+
+
+def _list_label(c: dict[str, Any]) -> str:
+    if c.get("list") == "established-remote":
+        return "the established-remote list (github.com/yanirs/established-remote)"
+    return f"the Remote In Tech directory ({DIRECTORY_URL})"
 
 
 def to_record(c: dict[str, Any]) -> OpportunityRecord:
@@ -138,9 +218,9 @@ def to_record(c: dict[str, Any]) -> OpportunityRecord:
         description=(
             f"{c.get('blurb') or ''}\n\nRegion: worldwide. Remote policy: {c.get('remote_policy') or '?'}. "
             f"Size: {c.get('company_size') or '?'}. Technologies: {techs or '?'}.\n"
-            f"Source: Remote In Tech directory ({DIRECTORY_URL})."
+            f"Source: {_list_label(c)}."
         )[:4000],
-        evidence=f"Listed as hiring remotely worldwide in the Remote In Tech directory; how to apply: {apply_url}",
+        evidence=f"Listed as hiring remotely worldwide in {_list_label(c)}; how to apply: {apply_url}",
         discovered_date=now_discovered(),
         status="new",
     )
@@ -159,9 +239,14 @@ def run_remote_companies(store: ExcelStore | None = None, *, force: bool = False
             return {"ok": True, "skipped": "not_due"}
     except OSError:
         pass
-    scrape_start("remote_companies", note="Remote In Tech directory — worldwide companies")
+    scrape_start("remote_companies", note="Remote In Tech + established-remote lists — worldwide companies")
     try:
-        companies = load_directory(tmp / "remote_companies.json")
+        lists = [load_directory(tmp / "remote_companies.json")]
+        try:
+            lists.append(load_established(tmp / "established_remote.json"))
+        except Exception as exc:  # noqa: BLE001
+            note(f"Remote companies: established-remote list failed: {exc}")
+        companies = merge_lists(*lists)
         tech = _profile_tech(get_active_profile())
         picked = sorted(
             (c for c in companies if matches(c, tech)),

@@ -52,6 +52,10 @@ DEFAULT_SOURCES = [
 # Country job boards with public JSON APIs (SG, Nordics, PL)
 COUNTRY_SOURCES = ["mycareersfuture", "thehub", "justjoin", "nofluffjobs", "relocate.me"]
 
+# HN jobs page (YC startups' boards), Germany's federal board, Canada Job Bank (LMIA),
+# NoDesk/Jobspresso RSS, Google Jobs via SerpAPI (only with a key)
+EXTRA_SOURCES = ["hn_jobs", "arbeitsagentur", "jobbank_ca", "rss_boards", "google_jobs"]
+
 # Board-volume pack (JobSpy / jobdrop / Hiring Cafe + remote-job-hunter boards)
 VOLUME_SOURCES = [
     "jobspy",
@@ -63,6 +67,7 @@ VOLUME_SOURCES = [
     "workingnomads",
     "hackernews_whoishiring",
     *COUNTRY_SOURCES,
+    *EXTRA_SOURCES,
 ]
 
 
@@ -151,13 +156,13 @@ def discover(
         source_meta["hiringcafe"] = {"count": len(result.jobs), **result.meta}
 
     if "himalayas" in wanted:
-        result = LIVE_SOURCES["himalayas"]().fetch(max_jobs=min(40, max_jobs_per_source))
+        result = LIVE_SOURCES["himalayas"]().fetch(max_jobs=min(90, max(40, max_jobs_per_source)))
         collected.extend(result.jobs)
         errors.extend(result.errors)
         source_meta["himalayas"] = {"count": len(result.jobs), **result.meta}
 
     if "jobicy" in wanted:
-        result = LIVE_SOURCES["jobicy"]().fetch(max_jobs=min(50, max_jobs_per_source))
+        result = LIVE_SOURCES["jobicy"]().fetch(max_jobs=min(80, max(50, max_jobs_per_source)))
         collected.extend(result.jobs)
         errors.extend(result.errors)
         source_meta["jobicy"] = {"count": len(result.jobs), **result.meta}
@@ -175,6 +180,18 @@ def discover(
         collected.extend(result.jobs)
         errors.extend(result.errors)
         source_meta["hackernews_whoishiring"] = {"count": len(result.jobs), **result.meta}
+
+    for key in EXTRA_SOURCES:
+        if key not in wanted:
+            continue
+        try:
+            result = LIVE_SOURCES[key]().fetch(max_jobs=min(60, max(30, max_jobs_per_source)))
+        except Exception as exc:  # noqa: BLE001 - one board never stops the round
+            errors.append(f"{key}: {exc}")
+            continue
+        collected.extend(result.jobs)
+        errors.extend(result.errors)
+        source_meta[key] = {"count": len(result.jobs), **result.meta}
 
     # Country boards (career-ops providers): Singapore, Nordics, Poland
     for key in COUNTRY_SOURCES:

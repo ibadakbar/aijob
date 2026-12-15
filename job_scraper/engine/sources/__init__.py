@@ -1,6 +1,11 @@
 """Source adapters. Import registry of live + stub adapters."""
 
 from .arbeitnow import ArbeitnowSource
+from .arbeitsagentur import ArbeitsagenturSource
+from .google_jobs import GoogleJobsSource
+from .hn_jobs import HackerNewsJobsSource
+from .jobbank_ca import JobBankCanadaSource
+from .rss_boards import RssBoardsSource
 from .ashby import AshbySource
 from .base import SourceAdapter
 from .country_boards import JustJoinSource, MyCareersFutureSource, NoFluffJobsSource, RelocateMeSource, TheHubSource
@@ -41,6 +46,11 @@ LIVE_SOURCES = {
     "jobicy": JobicySource,
     "workingnomads": WorkingNomadsSource,
     "hackernews_whoishiring": HackerNewsWhoIsHiringSource,
+    "hn_jobs": HackerNewsJobsSource,
+    "arbeitsagentur": ArbeitsagenturSource,
+    "jobbank_ca": JobBankCanadaSource,
+    "rss_boards": RssBoardsSource,
+    "google_jobs": GoogleJobsSource,
     "mycareersfuture": MyCareersFutureSource,
     "thehub": TheHubSource,
     "justjoin": JustJoinSource,

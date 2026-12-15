@@ -181,6 +181,9 @@ def fit_score(rec: OpportunityRecord, prof: Any = None) -> Fit:
     if "uk_sponsor_register=yes" in notes:
         score += 0.1  # employer holds a UK sponsor licence (GOV.UK register)
         flags.append("uk_sponsor")
+    if "nl_sponsor_register=yes" in notes:
+        score += 0.1  # employer is an IND recognised sponsor (Netherlands)
+        flags.append("nl_sponsor")
     if "above_band" in notes:
         flags.append("years_above_band")
     if len(rec.description or "") < 200:

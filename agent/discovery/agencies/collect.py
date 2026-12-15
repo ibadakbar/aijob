@@ -62,6 +62,13 @@ def run_agency_discovery(
 ) -> dict[str, Any]:
     store = store or ExcelStore()
     store.ensure_workbook()
+    directory: dict[str, Any] = {}
+    try:  # weekly GoodFirms agencies ($50+/hr, target markets, published email)
+        from agent.discovery.agencies.directory import run_agency_directory
+
+        directory = run_agency_directory(store)
+    except Exception as exc:  # noqa: BLE001
+        directory = {"ok": False, "error": str(exc)}
     disc: dict[str, Any] = {}
     if discover:
         note("agencies → leads_cli radar for overflow partners…")
@@ -129,6 +136,7 @@ def run_agency_discovery(
         )
         return {
             "ok": True,
+            "directory": directory,
             "discover": disc,
             "fetched": len(records),
             "kept": len(gated.kept),

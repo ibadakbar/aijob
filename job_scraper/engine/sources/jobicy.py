@@ -39,9 +39,15 @@ class JobicySource(SourceAdapter):
         seen: set[str] = set()
         tag_list = list(tags) if tags is not None else list(_DEFAULT_TAGS)
         tag_list = tag_list[:5] or [""]
+        # "Anywhere" jobs first (geo=anywhere = hires worldwide), then the normal feed
+        passes = [(t, "anywhere") for t in tag_list] + [(t, "") for t in tag_list]
 
-        for tag in tag_list:
+        for tag, geo in passes:
             endpoint = URL + (f"&tag={quote(str(tag).strip())}" if str(tag).strip() else "")
+            if geo:
+                endpoint += f"&geo={geo}"
+            if len(jobs) >= max_jobs:
+                break
             try:
                 data = fetch_json(endpoint)
             except Exception as exc:  # noqa: BLE001

@@ -97,7 +97,12 @@ engines:
     sources:              # extra FREE client sources (public pages / public APIs only)
       reddit: true          # r/forhire r/hiring r/jobbit r/slavelabour + r/startups r/SaaS r/Entrepreneur r/smallbusiness
       funding_news: true    # recently funded startups (TechCrunch / Crunchbase News / Tech.eu RSS) + their website
-      web_posts: true       # X, LinkedIn posts, Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
+      launches: true        # Show HN + Product Hunt launches, last 14 days (every 6h)
+      shopify_community: true  # community.shopify.com Job Listings + "need a developer" threads (every 6h)
+      tenders: true         # UK Contracts Finder / Find a Tender + EU TED software tenders (every 12h)
+      shopify_stores: true  # "powered by Shopify" store owners via free search, cold (daily, max 25)
+      github_bounties: true # paid Algora bounties on GitHub issues, TS/JS, $100+ (every 12h)
+      web_posts: true       # X, LinkedIn posts (+ new-CTO / team-building signals), Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
       craigslist: false     # opt-in: Craigslist restricts automated access
     prompt: >-
       Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK (and remote-international

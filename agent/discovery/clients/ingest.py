@@ -88,15 +88,73 @@ def _lead_to_record(lead: dict[str, Any]) -> OpportunityRecord:
     return score_client(rec)
 
 
-def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
+def _ingested_path(store: ExcelStore) -> Path:
+    return Path(store.path).parent / "tmp" / "leads_store_ingested.json"
+
+
+def _lead_fingerprint(lead: dict[str, Any]) -> str:
+    import hashlib
+
+    blob = json.dumps(lead, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+
+
+def _load_ingested(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_ingested(path: Path, seen: dict[str, str]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(seen), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def ingest_leads_store(store: ExcelStore | None = None, *, force: bool = False) -> dict[str, Any]:
+    """Import leads_store.json into the workbook.
+
+    Only new or changed leads go through the gate. Before this, every round re-imported
+    every old lead (e.g. October scratch-script ``websearch_*`` leads), so the source stats
+    showed searches that never ran. ``force=True`` re-imports everything."""
     store = store or ExcelStore()
     store.ensure_workbook()
     if not LEADS_STORE.is_file():
         return {"ok": True, "fetched": 0, "added": 0, "updated": 0, "note": "no leads_store.json"}
     try:
         data = json.loads(LEADS_STORE.read_text(encoding="utf-8"))
-        leads = list((data.get("leads") or {}).values())
-        records = [_lead_to_record(L) for L in leads if isinstance(L, dict)]
+        raw_leads = data.get("leads") or {}
+        items = raw_leads.items() if isinstance(raw_leads, dict) else enumerate(raw_leads)
+        seen_path = _ingested_path(store)
+        seen = {} if force else _load_ingested(seen_path)
+        fresh: dict[str, str] = {}
+        leads = []
+        skipped_unchanged = 0
+        for key, L in items:
+            if not isinstance(L, dict):
+                continue
+            k = str(L.get("id") or key)
+            fp = _lead_fingerprint(L)
+            if seen.get(k) == fp:
+                skipped_unchanged += 1
+                continue
+            fresh[k] = fp
+            leads.append(L)
+        if not leads:
+            return {
+                "ok": True,
+                "fetched": 0,
+                "added": 0,
+                "updated": 0,
+                "skipped_unchanged": skipped_unchanged,
+            }
+        records = [_lead_to_record(L) for L in leads]
         records = [r for r in records if r.company and r.role_or_title and not is_test_listing(r)]
         existing = store.load_all_opportunities()
         gated = apply_quality_gates(
@@ -108,6 +166,8 @@ def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
         result = store.upsert_opportunities(
             gated.kept, history_summary="ingest leads_store.json (gated)"
         )
+        seen.update(fresh)
+        _save_ingested(seen_path, seen)
         store.record_source_run(
             "leads_store",
             success=True,
@@ -116,6 +176,7 @@ def ingest_leads_store(store: ExcelStore | None = None) -> dict[str, Any]:
         )
         return {
             "ok": True,
+            "skipped_unchanged": skipped_unchanged,
             "fetched": len(records),
             "kept": len(gated.kept),
             "dropped": len(gated.dropped),

@@ -6,6 +6,11 @@ from .base import FetchResult, LeadSourceAdapter, SourceMeta, StubAdapter
 from .fixture import FixtureSource
 from .craigslist_gigs import CraigslistGigsSource
 from .funding_news import FundingNewsSource
+from .github_bounties import GitHubBountiesSource
+from .launches import LaunchesSource
+from .shopify_community import ShopifyCommunitySource
+from .shopify_stores import ShopifyStoresSource
+from .tenders import TendersSource
 from .hackernews_demand import HackerNewsDemandSource
 from .hackernews_freelancer import HackerNewsFreelancerSource
 from .remoteok_leads import RemoteOKLeadsSource
@@ -23,6 +28,11 @@ LIVE_SOURCES: dict[str, type[LeadSourceAdapter]] = {
     "hackernews_freelancer": HackerNewsFreelancerSource,
     "reddit_forhire": RedditForHireSource,
     "funding_news": FundingNewsSource,
+    "launches": LaunchesSource,
+    "shopify_community": ShopifyCommunitySource,
+    "github_bounties": GitHubBountiesSource,
+    "tenders": TendersSource,
+    "shopify_stores": ShopifyStoresSource,
     "craigslist_gigs": CraigslistGigsSource,
     "web_posts": WebPostsSource,
     "arbeitnow": ArbeitnowLeadsSource,
