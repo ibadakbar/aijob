@@ -25,6 +25,7 @@ NICHES = (
 MARKETS = ("UK", "Australia", "Canada", "Ireland", "New Zealand", "Netherlands", "Germany", "UAE")
 SEARCHES_PER_RUN = 4
 MAX_PER_RUN = 25
+MAX_AUDITS = 8  # homepage checks per run (+ PageSpeed when PAGESPEED_API_KEY is set)
 
 _SKIP_HOSTS = (
     "shopify.com", "myshopify.com", "shopifycdn", "amazon.", "ebay.", "etsy.com", "facebook.com", "instagram.com",
@@ -79,6 +80,27 @@ def result_to_lead(row: dict[str, Any], query: str):
     return lead
 
 
+def add_audit(lead: Any, audit: Any = None) -> bool:
+    """Run the site audit and put any concrete problems into the lead (True if found)."""
+    from ..site_audit import audit_site, pitch_line
+
+    result = audit if audit is not None else audit_site(str((lead.raw or {}).get("website") or lead.url))
+    line = pitch_line(result)
+    lead.raw = {**(lead.raw or {}), "audit_issues": result.get("issues") or [], "pagespeed": result.get("pagespeed")}
+    if not line:
+        return False
+    if lead.evidence:
+        lead.evidence[0].summary = f"{line} Shopify store found via search ('powered by Shopify')."[:500]
+    lead.title = f"Shopify store with fixable problems ({result['issues'][0]})"[:200]
+    lead.next_action = (
+        f"Pitch the fix: '{result['issues'][0]}' — offer a fixed-price speed/cleanup job; "
+        "send a 2-minute video or a short before/after plan."
+    )
+    reasons = list(getattr(lead, "profile_match_reasons", None) or [])
+    lead.profile_match_reasons = reasons + ["store_audit_issues"]
+    return True
+
+
 class ShopifyStoresSource(LeadSourceAdapter):
     meta = SourceMeta(
         name="shopify_stores",
@@ -109,4 +131,15 @@ class ShopifyStoresSource(LeadSourceAdapter):
                 if lead and host not in hosts and len(leads) < MAX_PER_RUN:
                     hosts.add(host)
                     leads.append(lead)
-        return FetchResult(leads=leads, errors=errors, meta={"queries": queries})
+        audited = slow = 0
+        if kwargs.get("audit", True):
+            for lead in leads[:MAX_AUDITS]:
+                try:
+                    if add_audit(lead):
+                        slow += 1
+                    audited += 1
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"shopify_stores audit {lead.company}: {exc}")
+        # Stores with a concrete problem first: those are the pitchable ones
+        leads.sort(key=lambda l: 0 if (l.raw or {}).get("audit_issues") else 1)
+        return FetchResult(leads=leads, errors=errors, meta={"queries": queries, "audited": audited, "with_issues": slow})

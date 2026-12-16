@@ -131,7 +131,9 @@ def _homepage(url: str) -> str:
     return f"{p.scheme or 'https'}://{p.netloc}" if p.netloc else url.rstrip("/")
 
 
-def to_record(listing: dict[str, str], info: dict[str, Any], specialty: str) -> OpportunityRecord:
+def to_record(
+    listing: dict[str, str], info: dict[str, Any], specialty: str, *, source: str = "GoodFirms"
+) -> OpportunityRecord:
     website = _homepage(str(info.get("website") or ""))
     title = f"White-label / overflow {specialty} development partner"
     cc = (info.get("countries") or [""])[0].upper()
@@ -142,22 +144,23 @@ def to_record(listing: dict[str, str], info: dict[str, Any], specialty: str) -> 
         role_or_title=title,
         description=(
             f"{info.get('description') or ''}\n\n{specialty} agency, {info.get('size') or '?'} staff, "
-            f"rate {info.get('rate') or listing.get('rate')}/hr, based in {cc or '?'}. "
+            f"rate {info.get('rate') or listing.get('rate') or 'not listed'}/hr, based in {cc or '?'}. "
             f"Published sales email: {info.get('email') or 'none'}.\n"
-            f"Source: GoodFirms {specialty} directory ({listing['profile']})."
+            f"Source: {source} {specialty} directory ({listing['profile']})."
         )[:3000],
         required_skills=specialty,
         country=cc,
         location=cc,
         remote_type="remote",
         salary_or_budget=str(info.get("rate") or listing.get("rate") or ""),
-        source_name="agency_directory",
+        source_name="agency_directory" if source == "GoodFirms" else f"agency_{source.lower().replace(' ', '_')}",
         source_url=listing["profile"],
         company_website=website,
         intent_classification="POTENTIAL_FIT",
         evidence=(
-            f"GoodFirms profile: {specialty} agency charging {info.get('rate') or listing.get('rate')}/hr "
-            f"with {info.get('size') or '?'} staff — can resell remote developer hours at a margin"
+            f"{source} profile: {specialty} agency"
+            + (f" charging {info.get('rate') or listing.get('rate')}/hr" if (info.get("rate") or listing.get("rate")) else "")
+            + f" with {info.get('size') or '?'} staff — can resell remote developer hours at a margin"
         ),
         discovered_date=now_discovered(),
         last_verified=date.today().isoformat(),
@@ -168,7 +171,7 @@ def to_record(listing: dict[str, str], info: dict[str, Any], specialty: str) -> 
     if info.get("email"):
         contacts.append(
             {"type": "email", "value": info["email"], "verification_status": "PUBLIC_UNVERIFIED",
-             "notes": "published on the agency's GoodFirms profile"}
+             "notes": f"published on the agency's {source} profile"}
         )
     apply_contact_ladder_to_record(rec, contacts=contacts)
     return score_client(rec)

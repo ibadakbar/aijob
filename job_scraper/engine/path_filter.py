@@ -47,6 +47,13 @@ _REMOTE_INTL = [
     r"\bremote[,\s]+global\b",
     r"\bEOR\b",
     r"\bemployer\s+of\s+record\b",
+    # Time-zone / region hiring that includes Pakistan (UTC+5): "Remote (APAC)",
+    # "EMEA remote", "Asia time zone", "GMT+5 +/- 3h". UTC+5:30 / +5:45 (India /
+    # Nepal) are not matched; country-only and India gates still apply.
+    r"\bremote\b[^.\n]{0,25}\b(?:APAC|EMEA|Asia[\s-]?Pacific)\b",
+    r"\b(?:APAC|EMEA|Asia[\s-]?Pacific)\b[^.\n]{0,25}\bremote\b",
+    r"\b(?:Asia|Asian|APAC|EMEA|Pakistan|PKT)\s+time\s?zones?\b",
+    r"\b(?:GMT|UTC)\s*\+\s*0?[456](?!\s*[:.]\s*(?:30|45))(?![0-9])",
 ]
 
 _FAKE_REMOTE = [

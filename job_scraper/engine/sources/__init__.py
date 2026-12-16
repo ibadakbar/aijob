@@ -2,6 +2,7 @@
 
 from .arbeitnow import ArbeitnowSource
 from .arbeitsagentur import ArbeitsagenturSource
+from .getonboard import GetOnBoardSource
 from .google_jobs import GoogleJobsSource
 from .hn_jobs import HackerNewsJobsSource
 from .jobbank_ca import JobBankCanadaSource
@@ -51,6 +52,7 @@ LIVE_SOURCES = {
     "jobbank_ca": JobBankCanadaSource,
     "rss_boards": RssBoardsSource,
     "google_jobs": GoogleJobsSource,
+    "getonboard": GetOnBoardSource,
     "mycareersfuture": MyCareersFutureSource,
     "thehub": TheHubSource,
     "justjoin": JustJoinSource,

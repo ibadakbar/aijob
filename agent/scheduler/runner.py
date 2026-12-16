@@ -467,6 +467,14 @@ class AgentRunner:
                 self.store,
                 limit=int(ecfg.get("limit", 20)),
             )
+        if engine in ("all", "enrichment", "enrich", "jobs") and self._engine_on("stale_jobs", True):
+            # Jobs open 45+ days / reposted -> Next Action "contract_pitch"
+            try:
+                from agent.quality.stale_jobs import flag_stale_jobs
+
+                results["stale_jobs"] = flag_stale_jobs(self.store)
+            except Exception as exc:  # noqa: BLE001
+                results["stale_jobs"] = {"ok": False, "error": str(exc)}
         if engine in ("all", "ingest_only"):
             results["leads_ingest"] = ingest_leads_store(self.store)
         return results

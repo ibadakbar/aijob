@@ -6,6 +6,7 @@ Inspired by speedyapply/JobSpy + kbwhodat/jobdrop coverage (consumer boards).
 Depth model (two sweeps):
   1. Worldwide — Indeed multi-country, remote + visa/relocation language.
   2. Pakistan — Indeed PK, any workplace (onsite / hybrid / remote).
+  3. Gulf — Indeed UAE / Saudi / Qatar, onsite allowed, searched with visa wording.
 Plus one multi-site (Indeed+LinkedIn+Glassdoor) remote pass for LinkedIn/Glassdoor depth.
 """
 
@@ -43,6 +44,15 @@ PAKISTAN_QUERIES = [
 
 PAKISTAN_LOCATIONS = ["Pakistan", "Karachi", "Lahore", "Islamabad"]
 
+# Gulf: onsite is fine there only when the listing says the visa is provided /
+# sponsored (the quality gate checks the wording) — so search with that wording.
+GULF_COUNTRIES = ["United Arab Emirates", "Saudi Arabia", "Qatar"]
+GULF_QUERY = (
+    '(React OR "full stack" OR Next.js OR TypeScript) '
+    '("visa provided" OR "employment visa" OR "visa sponsorship" OR relocation)'
+)
+GULF_BUDGET = 30
+
 
 class JobSpyBoardsSource(SourceAdapter):
     meta = SourceMeta(
@@ -68,6 +78,7 @@ class JobSpyBoardsSource(SourceAdapter):
         max_jobs: int = 180,
         worldwide_countries: list[str] | None = None,
         pakistan: bool | None = None,
+        gulf: bool = True,
         **_: Any,
     ) -> FetchResult:
         try:
@@ -246,6 +257,23 @@ class JobSpyBoardsSource(SourceAdapter):
                         cap=pk_budget,
                     )
 
+        # --- Sweep 1b: Gulf onsite with visa wording (own small budget) ---
+        if gulf:
+            gulf_cap = len(jobs) + GULF_BUDGET
+            for country in GULF_COUNTRIES:
+                if not _under(min(gulf_cap, max_jobs)):
+                    break
+                _run(
+                    site_list=["indeed"],
+                    query=GULF_QUERY,
+                    loc=country,
+                    remote=False,
+                    country=country,
+                    wanted=results_wanted,
+                    sweep="gulf_visa",
+                    cap=min(gulf_cap, max_jobs),
+                )
+
         # --- Sweep 2: Indeed-only multi-country remote / visa / relocation ---
         for country in ww_countries:
             if not _under(max_jobs):
@@ -287,6 +315,7 @@ class JobSpyBoardsSource(SourceAdapter):
                 "sites": multi_sites,
                 "worldwide_countries": ww_countries,
                 "pakistan": pakistan,
+                "gulf": gulf,
                 "queries_ww": len(ww_queries),
                 "runs": len(meta_runs),
                 "count": len(jobs),

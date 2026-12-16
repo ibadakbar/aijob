@@ -24,6 +24,7 @@ from ..intent import classify_intent
 from ..model import Evidence, Lead, SearchCriteria
 from ..sanitize import safe_excerpt, sanitize_text
 from ._client_signal import is_client_post
+from .web_posts import LANG_NAMES, foreign_buyer_lang
 from . import reddit_api
 from .base import FetchResult, LeadSourceAdapter, SourceMeta
 
@@ -33,7 +34,10 @@ GENERAL_SUBS = (
     "startups", "SaaS", "Entrepreneur", "smallbusiness", "webdev", "reactjs", "nextjs",
     "SideProject", "microsaas", "shopify", "ecommerce", "nocode",
 )
-SUBREDDITS = TAGGED_SUBS + GENERAL_SUBS
+# Non-English developer communities (Brazil, Argentina, Spanish-speaking, German IT):
+# owners there post "procuro desenvolvedor" / "busco programador" requests.
+FOREIGN_SUBS = ("brdev", "devsarg", "programacion", "de_EDV")
+SUBREDDITS = TAGGED_SUBS + GENERAL_SUBS + FOREIGN_SUBS
 _HIRING_TAG = re.compile(r"(?i)^\s*\[\s*(?:hiring|task)\s*\]")
 _STACK_RE = re.compile(
     r"(?i)\b(react(?:\.?js)?|next\.?js|typescript|javascript|node\.?js|full[-\s]?stack|"
@@ -47,8 +51,11 @@ def post_to_lead(post: dict[str, Any], *, today: str) -> Lead | None:
     blob = f"{title}\n{body}"
     tagged = bool(_HIRING_TAG.search(title))
     # Untagged communities (r/startups, r/SaaS...) only count when the post clearly asks for a developer
+    lang = ""
     if not tagged and not is_client_post(blob):
-        return None
+        lang = foreign_buyer_lang(blob)  # "procuro desenvolvedor react", "busco programador" ...
+        if not lang:
+            return None
     if not _STACK_RE.search(blob):
         return None
     if post.get("removed_by_category") or post.get("locked"):
@@ -100,9 +107,10 @@ def post_to_lead(post: dict[str, Any], *, today: str) -> Lead | None:
         published_date=published,
         checked_date=today,
         expired=False,
-        risks=["Reddit post — verify still open; no budget guaranteed; no auto-contact"],
+        risks=["Reddit post — verify still open; no budget guaranteed; no auto-contact"]
+        + ([f"Post written in {LANG_NAMES.get(lang, lang)}: confirm the client is fine working in English"] if lang else []),
         next_action="Review the post; reply publicly or use a published email (no auto-send).",
-        raw={"subreddit": post.get("subreddit"), "author": author, "score": post.get("score")},
+        raw={"subreddit": post.get("subreddit"), "author": author, "score": post.get("score"), "language": lang or "en"},
     )
 
 

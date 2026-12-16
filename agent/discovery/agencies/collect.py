@@ -69,6 +69,12 @@ def run_agency_discovery(
         directory = run_agency_directory(store)
     except Exception as exc:  # noqa: BLE001
         directory = {"ok": False, "error": str(exc)}
+    try:  # weekly Shopify Partners + Sortlist + Clutch (via search) agencies
+        from agent.discovery.agencies.more_directories import run_more_agency_directories
+
+        directory = {"goodfirms": directory, "more": run_more_agency_directories(store)}
+    except Exception as exc:  # noqa: BLE001
+        directory = {"goodfirms": directory, "more": {"ok": False, "error": str(exc)}}
     disc: dict[str, Any] = {}
     if discover:
         note("agencies → leads_cli radar for overflow partners…")

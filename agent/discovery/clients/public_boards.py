@@ -187,6 +187,16 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
         from leads.engine.sources.shopify_stores import ShopifyStoresSource
 
         adapters.append(("shopify_stores", ShopifyStoresSource()))
+    if toggles.get("accelerators", True) and _due("accelerators", 24):
+        # Antler portfolio: this/last year's software startups in target markets (rotating)
+        from leads.engine.sources.accelerators import AcceleratorsSource
+
+        adapters.append(("accelerators", AcceleratorsSource()))
+    if toggles.get("first_hires", True) and _due("first_hires", 8):
+        # Startups hiring their first marketer / ops / sales person (no dev team yet)
+        from leads.engine.sources.first_hires import FirstHiresSource
+
+        adapters.append(("first_hires", FirstHiresSource()))
     if toggles.get("craigslist", False):  # opt-in: Craigslist restricts automated access
         from leads.engine.sources.craigslist_gigs import CraigslistGigsSource
 

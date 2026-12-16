@@ -85,6 +85,50 @@ SIGNAL_PHRASES = (
 )
 SIGNAL_PER_RUN = 2
 
+# Clients writing in their own language (searched on X + LinkedIn posts). Many are
+# happy to work in English with a remote developer; the lead says which language the
+# post is in so English can be confirmed before replying.
+FOREIGN_PHRASES: dict[str, tuple[str, ...]] = {
+    "es": ('"busco desarrollador react"', '"necesito programador freelance"', '"busco desarrollador web" remoto'),
+    "pt": ('"procuro desenvolvedor react"', '"preciso de programador"', '"procuro desenvolvedor freelancer"'),
+    "de": ('"suche react entwickler" freelance', '"freelancer gesucht" next.js', '"suchen einen react entwickler"'),
+    "fr": ('"recherche développeur react freelance"', '"cherche développeur web freelance"'),
+    "nl": ('"zoek freelance react developer"', '"op zoek naar een freelance developer"'),
+}
+FOREIGN_SITES = ("x.com", "linkedin.com/posts")
+FOREIGN_PER_RUN = 3
+LANG_NAMES = {"es": "Spanish", "pt": "Portuguese", "de": "German", "fr": "French", "nl": "Dutch"}
+
+# Someone needs a developer (not a developer offering work), per language.
+_FOREIGN_BUYER: dict[str, re.Pattern[str]] = {
+    "es": re.compile(r"(?i)\b(?:busco|buscamos|necesito|necesitamos|se\s+busca|contratamos)\b[^.\n]{0,40}\b(?:desarrollador|programador|developer|dev)"),
+    "pt": re.compile(r"(?i)\b(?:procuro|procuramos|preciso|precisamos|contratamos|busco)\b[^.\n]{0,40}\b(?:desenvolvedor|programador|developer|dev)"),
+    "de": re.compile(r"(?i)\b(?:suche|suchen|gesucht)\b[^.\n]{0,40}\b(?:entwickler|programmierer|developer|freelancer)|\b(?:entwickler|freelancer|programmierer)\w*\s+gesucht\b"),
+    "fr": re.compile(r"(?i)\b(?:recherche|recherchons|cherche|cherchons|besoin\s+d)\b[^.\n]{0,40}\b(?:développeur|developpeur|développeuse|freelance|dev)"),
+    "nl": re.compile(r"(?i)\b(?:zoek|zoeken|op\s+zoek\s+naar|gezocht)\b[^.\n]{0,40}\b(?:developer|ontwikkelaar|programmeur|freelancer)"),
+}
+_FOREIGN_SELF_PROMO = re.compile(
+    r"(?i)\b(?:soy|sou|ich\s+bin|je\s+suis|ik\s+ben)\s+(?:un[ae]?\s+|ein\s+|een\s+)?(?:desarrollador|desenvolvedor|programador|entwickler|développeur|developer|ontwikkelaar)"
+    r"|\b(?:ofrezco|ofereço|ich\s+biete|je\s+propose|ik\s+bied)\b|\bdisponible\s+para\b|\bdisponível\b|\bverfügbar\b|\bbeschikbaar\b"
+)
+_MENTIONS_ENGLISH = re.compile(r"(?i)\b(?:english|inglés|ingles|inglês|englisch|anglais|engels)\b")
+
+
+def foreign_queries(day: int) -> list[str]:
+    qs = [f"site:{site} {p}" for lang in FOREIGN_PHRASES for p in FOREIGN_PHRASES[lang] for site in FOREIGN_SITES]
+    start = (day * FOREIGN_PER_RUN) % len(qs)
+    return (qs[start:] + qs[:start])[:FOREIGN_PER_RUN]
+
+
+def foreign_buyer_lang(text: str) -> str:
+    """Language code when the text is a non-English 'need a developer' post, else ''."""
+    if _FOREIGN_SELF_PROMO.search(text or ""):
+        return ""
+    for lang, pat in _FOREIGN_BUYER.items():
+        if pat.search(text or ""):
+            return lang
+    return ""
+
 
 def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str]:
     """Rotate through every site x phrase combination so all get covered over a few runs,
@@ -96,10 +140,11 @@ def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str
     s_qs = [f"site:linkedin.com/posts {p}" for p in SIGNAL_PHRASES]
     ss = (day * SIGNAL_PER_RUN) % len(s_qs)
     x_pick += (s_qs[ss:] + s_qs[:ss])[:SIGNAL_PER_RUN]
+    x_pick += foreign_queries(day)
     combos = [f"site:{site} {phrase}" for site in SITES for phrase in PHRASES]
     start = (day * per_run) % len(combos)
     rotated = [q for q in combos[start:] + combos[:start] if q not in x_pick]
-    return x_pick + rotated[: max(0, per_run - len(x_pick))]
+    return (x_pick + rotated[: max(0, per_run - len(x_pick))])[:per_run]
 
 
 def _label_for(url: str) -> str:
@@ -175,6 +220,22 @@ def signal_to_lead(url: str, title: str, snippet: str):
     return lead
 
 
+def foreign_to_lead(url: str, title: str, snippet: str, label: str, lang: str):
+    name = LANG_NAMES.get(lang, lang)
+    english = bool(_MENTIONS_ENGLISH.search(f"{title} {snippet}"))
+    check = "post mentions English" if english else "English not confirmed - ask before quoting"
+    return build_post_lead(
+        source=f"web_posts_{label.split()[0].lower()}_{lang}",
+        company=_company_from(url, title, label),
+        title=title or snippet[:120],
+        body=snippet,
+        url=url,
+        evidence_summary=f"Public {label} post in {name} (client needs a developer), found via web search",
+        raw={"via": "web_search", "site": label, "language": lang, "english_mentioned": english},
+        risks=f"Post written in {name}: {check}. Found via search - may be old; reply publicly or by published email only",
+    )
+
+
 def result_to_lead(item: dict[str, Any]):
     url = str(item.get("href") or item.get("link") or item.get("url") or "").strip()
     title = str(item.get("title") or "").strip()
@@ -183,6 +244,10 @@ def result_to_lead(item: dict[str, Any]):
         return None
     text = f"{title}\n{snippet}"
     label = _label_for(url)
+    if not is_client_post(text):
+        lang = foreign_buyer_lang(text)
+        if lang:
+            return foreign_to_lead(url, title, snippet, label, lang)
     if label == "LinkedIn" and not is_client_post(text):
         return signal_to_lead(url, title, snippet)
     # X: company "we're hiring" posts count too (not only "I need a freelancer")

@@ -10,6 +10,8 @@ from .github_bounties import GitHubBountiesSource
 from .launches import LaunchesSource
 from .shopify_community import ShopifyCommunitySource
 from .shopify_stores import ShopifyStoresSource
+from .accelerators import AcceleratorsSource
+from .first_hires import FirstHiresSource
 from .tenders import TendersSource
 from .hackernews_demand import HackerNewsDemandSource
 from .hackernews_freelancer import HackerNewsFreelancerSource
@@ -33,6 +35,8 @@ LIVE_SOURCES: dict[str, type[LeadSourceAdapter]] = {
     "github_bounties": GitHubBountiesSource,
     "tenders": TendersSource,
     "shopify_stores": ShopifyStoresSource,
+    "accelerators": AcceleratorsSource,
+    "first_hires": FirstHiresSource,
     "craigslist_gigs": CraigslistGigsSource,
     "web_posts": WebPostsSource,
     "arbeitnow": ArbeitnowLeadsSource,

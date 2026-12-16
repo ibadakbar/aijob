@@ -53,6 +53,44 @@ _MOBILITY = (
     'OR worldwide OR "from anywhere" OR "hire globally"'
 )
 
+# Regional boards that block bots (Cloudflare / login) — reached only through public
+# search results. Each region has its own hire-path wording.
+_GULF = '"visa provided" OR "visa sponsorship" OR "employment visa" OR relocation OR remote'
+_ASIA = 'remote OR "visa sponsorship" OR relocation OR "employment pass"'
+_PK = "Karachi OR remote OR Pakistan"
+_AUNZ = '"visa sponsorship" OR "sponsorship available" OR "482 visa" OR relocation'
+_REGIONAL_TARGETS = (
+    ("bayt.com", _GULF),
+    ("gulftalent.com", _GULF),
+    ("naukrigulf.com", _GULF),
+    ("nodeflair.com", _ASIA),
+    ("techinasia.com/jobs", _ASIA),
+    ("rozee.pk", _PK),
+    ("seek.com.au", _AUNZ),
+    ("seek.co.nz", _AUNZ),
+)
+# Short form for the free engines (long OR chains time out there).
+_SHORT_CLAUSE = {
+    _MOBILITY: "remote",
+    _GULF: "visa",
+    _ASIA: "remote",
+    _PK: "",
+    _AUNZ: '"visa sponsorship"',
+}
+# Remote roles that hire by time zone / region including UTC+5 (Pakistan).
+_TIMEZONE = '"APAC" OR "EMEA" OR "Asia timezone" OR "GMT+5" OR "UTC+5"'
+_TIMEZONE_SHORT = "remote (APAC OR EMEA OR \"GMT+5\")"
+_TZ_SITES = (
+    "site:linkedin.com/jobs",
+    "(site:boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com)",
+)
+# Location implied by a regional board's host (search snippets rarely carry it).
+_HOST_LOCATION = {
+    "seek.com.au": "Australia",
+    "seek.co.nz": "New Zealand",
+    "rozee.pk": "Pakistan",
+}
+
 _NOISE_HOSTS = {
     "youtube.com",
     "facebook.com",
@@ -177,7 +215,22 @@ def build_dork_pool(profile: Any) -> list[str]:
         for site in _SITE_TARGETS:
             pool.append(f"site:{site} {group} ({_MOBILITY})")
         pool.append(f'{group} ("we\'re hiring" OR "we are hiring" OR "join our team") ({_MOBILITY})')
+    pool.extend(regional_dorks(groups))
+    pool.extend(timezone_dorks(groups))
     return list(dict.fromkeys(pool))
+
+
+def regional_dorks(groups: list[str]) -> list[str]:
+    """Gulf / Asia / Pakistan / AU-NZ boards, best title group only (keeps the pool
+    small enough that every region comes round within a day of rounds)."""
+    if not groups:
+        return []
+    return [f"site:{site} {groups[0]} ({clause})" for site, clause in _REGIONAL_TARGETS]
+
+
+def timezone_dorks(groups: list[str]) -> list[str]:
+    """Remote roles hiring by time zone (APAC / EMEA / GMT+5) — first two title groups."""
+    return [f"{site} {group} remote ({_TIMEZONE})" for group in groups[:2] for site in _TZ_SITES]
 
 
 def pick_dorks(pool: list[str], cursor: int, n: int = 8) -> list[str]:
@@ -279,6 +332,23 @@ def _unwrap_redirect(url: str) -> str:
     return u
 
 
+# Search-result / category pages, not one job: "Web Developer Jobs in Karachi",
+# "Remote Laravel Jobs in Singapore (81 Open Roles)", rozee /jsearch/ pages.
+_LISTING_TITLE = re.compile(
+    r"(?i)\bjobs\s+in\b|\(\d[\d,]*\+?\s+(?:open\s+)?(?:roles?|jobs?)\)|\blatest\b.*\bjobs\b|^\d[\d,]*\+?\s.*\bjobs\b"
+)
+_LISTING_PATH = re.compile(r"(?i)/jsearch/|/search/|/jobs/search|/jobs/?$")
+
+
+def _listing_page(url: str, title: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").casefold()
+    path = parsed.path or ""
+    if "linkedin.com" in host and "/jobs" in path and "/view/" not in path:
+        return True
+    return bool(_LISTING_PATH.search(path) or _LISTING_TITLE.search(title or ""))
+
+
 def _hit_from_result(item: dict[str, Any], *, dork: str, backend: str) -> dict[str, Any] | None:
     url = str(item.get("link") or item.get("href") or item.get("url") or "").strip()
     url = _unwrap_redirect(url)
@@ -291,6 +361,8 @@ def _hit_from_result(item: dict[str, Any], *, dork: str, backend: str) -> dict[s
     host = _host(url)
     if any(host.endswith(n) or host == n for n in _NOISE_HOSTS):
         return None
+    if host.startswith("in.linkedin.") or _listing_page(url, title_raw):
+        return None  # India-hosted post (not a target market) or a list page
     # Prefer job-ish URLs; still keep careers pages
     path = (urlparse(url).path or "").casefold()
     jobish = any(
@@ -308,6 +380,12 @@ def _hit_from_result(item: dict[str, Any], *, dork: str, backend: str) -> dict[s
             "recruitee",
             "indeed.",
             "linkedin.com/jobs",
+            "bayt.com",
+            "gulftalent.com",
+            "naukrigulf.com",
+            "nodeflair.com",
+            "rozee.pk",
+            "seek.co",
         )
     )
     if not jobish and "hiring" not in title_raw.casefold() and "job" not in title_raw.casefold():
@@ -321,7 +399,7 @@ def _hit_from_result(item: dict[str, Any], *, dork: str, backend: str) -> dict[s
         "title": title,
         "company": company,
         "url": url,
-        "location": "",
+        "location": next((loc for h, loc in _HOST_LOCATION.items() if host == h or host.endswith("." + h)), ""),
         "description": snippet[:1500],
         "source": f"google_dork:{backend}",
         "portal": "google_dork",
@@ -485,7 +563,9 @@ def _search_ddgs(query: str, *, num: int = 8) -> list[dict[str, Any]]:
 def free_engine_query(dork: str) -> str:
     """Free engines time out on long OR chains: keep site + titles, swap the long
     remote/visa clause for a single word (the quality gate checks remote/visa later)."""
-    short = dork.replace(f"({_MOBILITY})", "remote")
+    short = dork.replace(f"remote ({_TIMEZONE})", _TIMEZONE_SHORT)
+    for clause, word in _SHORT_CLAUSE.items():
+        short = short.replace(f"({clause})", word)
     return re.sub(r"\s+", " ", short).strip()
 
 

@@ -101,6 +101,8 @@ engines:
       shopify_community: true  # community.shopify.com Job Listings + "need a developer" threads (every 6h)
       tenders: true         # UK Contracts Finder / Find a Tender + EU TED software tenders (every 12h)
       shopify_stores: true  # "powered by Shopify" store owners via free search, cold (daily, max 25)
+      accelerators: true    # Antler portfolio startups, this/last year, target markets (daily, rotating 30)
+      first_hires: true     # startups hiring their first marketer/ops/sales person (no dev team yet)
       github_bounties: true # paid Algora bounties on GitHub issues, TS/JS, $100+ (every 12h)
       web_posts: true       # X, LinkedIn posts (+ new-CTO / team-building signals), Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
       craigslist: false     # opt-in: Craigslist restricts automated access

@@ -766,7 +766,7 @@ def run_job_discovery(
             if dry_streak >= 1:
                 vol_sources = (
                     "arbeitnow,remoteok,weworkremotely,landingjobs,"
-                    "himalayas,jobicy,workingnomads,hackernews_whoishiring,hn_jobs,rss_boards"
+                    "himalayas,jobicy,workingnomads,hackernews_whoishiring,hn_jobs,rss_boards,getonboard"
                 )
                 vol_timeout = min(visa_volume_timeout, 300)
                 use_full_volume = False

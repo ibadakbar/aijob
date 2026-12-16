@@ -205,6 +205,59 @@ def _deobfuscate(raw: str) -> str:
     return " ".join(extras)
 
 
+_ROLE = (
+    r"(?:Co-?\s?)?Founder(?:\s*(?:&|and|/)\s*(?:CEO|CTO|Chief Executive Officer))?|CEO|CTO|"
+    r"Chief Executive Officer|Chief Technology Officer|Managing Director|Owner|"
+    r"Head of (?:Engineering|Product|Technology)|VP,? (?:of )?Engineering"
+)
+_NAME = r"[A-Z][a-z]+(?:[-'’][A-Z][a-z]+)?(?:\s+(?:[A-Z][a-z]+|[A-Z][a-z]?[-'’][A-Z][a-z]+)(?:[-'’][A-Z][a-z]+)?){1,2}"
+_PERSON_AFTER = re.compile(rf"(?<![A-Za-z])({_NAME})\s*(?:[,|–—:-]\s*|\s)(?:our\s+|the\s+)?({_ROLE})\b")
+_PERSON_BEFORE = re.compile(rf"\b({_ROLE})\s*(?:[,|–—:-]|\s)\s*({_NAME})(?![a-z])")
+_NOT_NAME = re.compile(
+    r"(?i)\b(our|team|meet|about|contact|read|more|privacy|policy|terms|cookie|learn|join|careers?|"
+    r"get|start|book|demo|home|blog|news|press|company|services?|products?|pricing|story|message|letter|"
+    r"from|the|and|with|for|by|founded|founding|sign|log|view|all)\b"
+)
+_ROLE_RANK = (("founder", 0), ("ceo", 0), ("chief executive", 0), ("cto", 1), ("chief technology", 1),
+              ("owner", 1), ("managing director", 2), ("head of", 3), ("vp", 3))
+
+
+def find_person(text: str) -> tuple[str, str]:
+    """('Jane Doe', 'Co-Founder & CEO') published on a team/about page, else ('', '')."""
+    best: tuple[int, str, str] | None = None
+    for pat, name_first in ((_PERSON_AFTER, True), (_PERSON_BEFORE, False)):
+        for m in pat.finditer(text or ""):
+            name, role = (m.group(1), m.group(2)) if name_first else (m.group(2), m.group(1))
+            name = re.sub(r"\s+", " ", name).strip()
+            if _NOT_NAME.search(name) or len(name) > 40:
+                continue
+            low = role.casefold()
+            rank = next((r for k, r in _ROLE_RANK if k in low), 5)
+            if best is None or rank < best[0]:
+                best = (rank, name, re.sub(r"\s+", " ", role).strip())
+    return (best[1], best[2]) if best else ("", "")
+
+
+def _ld_people(raw: str) -> list[str]:
+    """schema.org Person entries (name + jobTitle) as plain 'Name, Title' text."""
+    out = []
+    for m in re.finditer(r'(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>', raw or ""):
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            continue
+        stack = [data]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, list):
+                stack.extend(node)
+            elif isinstance(node, dict):
+                if node.get("@type") == "Person" and node.get("name") and node.get("jobTitle"):
+                    out.append(f"{node['name']}, {node['jobTitle']}")
+                stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+    return out
+
+
 def _strip_html(html: str) -> str:
     raw = html or ""
     # Pull mailto/tel/wa links out of attributes BEFORE tag strip (otherwise lost)
@@ -226,6 +279,7 @@ def _strip_html(html: str) -> str:
     hidden = _deobfuscate(raw)
     if hidden:
         extras.append(hidden)
+    extras.extend(f". {p} ." for p in _ld_people(raw))
     if extras:
         text = text + " " + " ".join(extras)
     return re.sub(r"\s+", " ", text).strip()
@@ -560,6 +614,30 @@ def enrich_record_contact_chain(
     if not wa and phone and re.search(r"(?i)whats?\s*app", blob):
         wa = normalize_whatsapp(phone)
 
+    # Named decision-maker from team/about pages (published name + title only)
+    person_found = False
+    if not (rec.contact_name or "").strip():
+        pname, prole = find_person(blob)
+        if pname:
+            rec.contact_name = pname
+            if not (rec.contact_position or "").strip():
+                rec.contact_position = prole
+            person_found = True
+
+    # Drop addresses whose domain has no mail server (they would bounce)
+    if emails:
+        from agent.quality.contact_ladder import mx_present
+
+        checked: dict[str, bool | None] = {}
+        kept_emails = []
+        for e in emails:
+            dom = e.split("@", 1)[1].lower()
+            if dom not in checked:
+                checked[dom] = mx_present(dom)
+            if checked[dom] is not False:
+                kept_emails.append(e)
+        emails = kept_emails
+
     email = ""
     named = False
     if emails and (rec.contact_name or "").strip():
@@ -585,7 +663,7 @@ def enrich_record_contact_chain(
                 email = bucket[0]
                 break
 
-    changed = False
+    changed = person_found
     if email and not rec.contact_email:
         rec.contact_email = email
         rec.email_status = "PUBLIC_UNVERIFIED"

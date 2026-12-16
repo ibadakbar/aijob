@@ -54,7 +54,7 @@ COUNTRY_SOURCES = ["mycareersfuture", "thehub", "justjoin", "nofluffjobs", "relo
 
 # HN jobs page (YC startups' boards), Germany's federal board, Canada Job Bank (LMIA),
 # NoDesk/Jobspresso RSS, Google Jobs via SerpAPI (only with a key)
-EXTRA_SOURCES = ["hn_jobs", "arbeitsagentur", "jobbank_ca", "rss_boards", "google_jobs"]
+EXTRA_SOURCES = ["hn_jobs", "arbeitsagentur", "jobbank_ca", "rss_boards", "google_jobs", "getonboard"]
 
 # Board-volume pack (JobSpy / jobdrop / Hiring Cafe + remote-job-hunter boards)
 VOLUME_SOURCES = [

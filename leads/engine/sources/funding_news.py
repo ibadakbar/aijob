@@ -29,6 +29,7 @@ FEEDS: dict[str, str] = {
     "Crunchbase News": "https://news.crunchbase.com/feed/",
     "Tech.eu": "https://tech.eu/feed/",
     "Sifted": "https://sifted.eu/feed",  # European startups (EU-Startups blocks bots: Cloudflare)
+    "Wamda": "https://www.wamda.com/feed",  # Gulf / Middle East / North Africa startup rounds
 }
 MAX_AGE_DAYS = 30
 # Early rounds hire hands-on engineers; mega-rounds and VC funds are not leads.
@@ -119,8 +120,10 @@ def company_website(company: str, content: str) -> str:
 
 _DESCRIPTOR = re.compile(
     r"(?i)^(?:[\w&'-]+\s+){0,3}?(?:startup|start-up|scale-?up|company|firm|platform|maker|"
-    r"provider|unicorn|fintech|insurtech|healthtech|proptech|edtech|biotech)\s+"
+    r"provider|unicorn|[a-z]*tech)\s+"
 )
+# "UAE's NARVO", "Saudi Arabia’s OORI", "Lebanese-founded Burger Index", "Dubai-based X"
+_OWNER = re.compile(r"^(?:[A-Z][\w.]*(?:\s+[A-Z][\w.]*)?['’]s\s+|[\w]+-(?:founded|based|born)\s+)")
 
 
 def clean_company(raw: str) -> str:
@@ -128,6 +131,7 @@ def clean_company(raw: str) -> str:
     name = raw.strip(" ,'\"")
     if "," in name:  # "Kara, the chip-cooling startup" -> "Kara"
         name = name.split(",")[0].strip()
+    name = _OWNER.sub("", name).strip(" ,'\"")
     name = _DESCRIPTOR.sub("", name).strip(" ,'\"")
     # "A crypto wunderkind", "Ex-special forces founders" — describes people, not a company
     if not name or re.match(r"(?i)^(?:a|an|the|this|two|three)\s", name):

@@ -26,7 +26,10 @@ _POSITIVE = [
     (r"visa\s+assistance", "visa assistance"),
     (r"work\s+permit\s+sponsorship", "work permit sponsorship"),
     (r"iqama\s+(provided|sponsorship|available)", "Iqama provided"),
-    (r"visa\s+provided", "visa provided"),
+    (r"visa\s+(?:(?:and|&)\s+\w+\s+)?(?:will\s+be\s+|is\s+)?provided", "visa provided"),
+    (r"employment\s+visa\s+(?:provided|sponsorship|will\s+be\s+provided)", "employment visa provided"),
+    (r"\b(?:482|TSS)\s+(?:visa\s+)?sponsor", "482/TSS visa sponsorship"),
+    (r"employment\s+pass\s+(?:sponsorship|provided|support)", "Employment Pass sponsorship"),
 ]
 
 # Explicit negatives
