@@ -116,7 +116,7 @@ def test_betalist_parse():
 
 def test_shopify_store_finder():
     q = shopify_stores.build_queries(day=3)
-    assert len(q) == shopify_stores.SEARCHES_PER_RUN and all('"powered by shopify"' in x for x in q)
+    assert len(q) == shopify_stores.SEARCHES_PER_RUN and '"powered by shopify"' in q[-1]
     lead = shopify_stores.result_to_lead(
         {"href": "https://www.brewco.co.uk/products/x", "title": "BrewCo - Specialty Coffee", "body": "Powered by Shopify"},
         '"powered by shopify" coffee UK',

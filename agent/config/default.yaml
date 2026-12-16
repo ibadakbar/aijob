@@ -106,10 +106,17 @@ engines:
       github_bounties: true # paid Algora bounties on GitHub issues, TS/JS, $100+ (every 12h)
       web_posts: true       # X, LinkedIn posts (+ new-CTO / team-building signals), Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
       craigslist: false     # opt-in: Craigslist restricts automated access
+    # Today's Clients page: strict shortlist (agent/quality/client_focus.py)
+    focus:
+      countries: [PK, DE, SA, AU, NZ]   # ranked first in the shortlist and in contact lookups
+      offer: shopify        # shopify | dashboard | mvp: the offer to push first
+      daily_count: 5
+      max_outside: 1        # at most this many picks from other countries
+      max_per_country: 2    # spreads the list; a short list is filled from the same markets
     prompt: >-
-      Find clients and businesses in DE/NL/UK/IE/AU/NZ/CA/US/EU/UAE/PK (and remote-international
-      into those) that need a React OR Next.js OR TypeScript OR full-stack SaaS developer
-      (freelance, contract, or project). Prefer published email or phone. Include New Zealand.
+      Find clients and businesses mainly in Pakistan, Germany, Saudi Arabia, Australia and New Zealand
+      (other remote clients only when the request is strong) that need a Shopify OR React OR Next.js OR
+      full-stack developer (freelance, contract, or project). Prefer published email or phone.
       Use public sources: Hacker News, RemoteOK, Remotive, YC. Exclude India / Bangalore / Mumbai.
       Skip Upwork/Fiverr login walls — only public pages.
   founders:

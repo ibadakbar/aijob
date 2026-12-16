@@ -1352,8 +1352,8 @@ class ExcelStore:
                 continue
             rec = OpportunityRecord.from_row(data)
             status = (rec.status or "").strip().lower()
-            if status in ("expired", "closed", "rejected", "withdrawn"):
-                continue
+            if status in ("expired", "closed", "rejected", "withdrawn", "contacted", "replied", "call", "won", "lost"):
+                continue  # closed already, or a client conversation whose history must stay
             before = rec.posted_date
             enrich_posted_date(rec)
             if rec.posted_date and rec.posted_date != before and posted_col:

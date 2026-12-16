@@ -114,6 +114,25 @@ _FOREIGN_SELF_PROMO = re.compile(
 _MENTIONS_ENGLISH = re.compile(r"(?i)\b(?:english|inglés|ingles|inglês|englisch|anglais|engels)\b")
 
 
+# Buyers in the focus markets. The client hunt runs many times a day, so these rotate by
+# the hour instead of by the day.
+FOCUS_PLACES = ("Pakistan", "Germany", "Saudi Arabia", "Australia", "New Zealand")
+FOCUS_PHRASES = (
+    '"looking for a shopify developer"',
+    '"need a shopify developer"',
+    '"looking for a web developer"',
+    '"need a website" business',
+    '"looking for a react developer" freelance',
+)
+FOCUS_SITES = ("linkedin.com/posts", "facebook.com/groups")
+
+
+def focus_queries(step: int) -> list[str]:
+    """One search per focus market."""
+    combos = [f"site:{s} {p}" for p in FOCUS_PHRASES for s in FOCUS_SITES]
+    return [f"{combos[(step + i) % len(combos)]} {place}" for i, place in enumerate(FOCUS_PLACES)]
+
+
 def foreign_queries(day: int) -> list[str]:
     qs = [f"site:{site} {p}" for lang in FOREIGN_PHRASES for p in FOREIGN_PHRASES[lang] for site in FOREIGN_SITES]
     start = (day * FOREIGN_PER_RUN) % len(qs)
@@ -141,6 +160,7 @@ def build_queries(day_ordinal: int | None = None, per_run: int = 16) -> list[str
     ss = (day * SIGNAL_PER_RUN) % len(s_qs)
     x_pick += (s_qs[ss:] + s_qs[:ss])[:SIGNAL_PER_RUN]
     x_pick += foreign_queries(day)
+    x_pick = focus_queries(day if day_ordinal is not None else int(time.time() // 3600)) + x_pick
     combos = [f"site:{site} {phrase}" for site in SITES for phrase in PHRASES]
     start = (day * per_run) % len(combos)
     rotated = [q for q in combos[start:] + combos[:start] if q not in x_pick]
@@ -294,6 +314,11 @@ class WebPostsSource(LeadSourceAdapter):
                     errors.append(f"web_posts parse: {exc}")
                     continue
                 if lead and lead.id not in seen:
+                    if not lead.country:
+                        from agent.quality.client_focus import MARKETS, market_from_text
+
+                        iso = market_from_text(str(row.get("title") or ""), str(row.get("body") or ""))
+                        lead.country = MARKETS[iso][0] if iso else lead.country
                     seen.add(lead.id)
                     leads.append(lead)
         return FetchResult(leads=leads, errors=errors, meta={"queries": queries, "raw_count": len(leads)})

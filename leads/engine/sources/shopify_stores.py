@@ -1,4 +1,8 @@
-"""Shopify store owners to pitch to — found with free web search ("powered by Shopify").
+"""Shopify store owners to pitch to — found with free web search.
+
+Most searches go to the focus markets (Pakistan, Germany, Saudi Arabia, Australia,
+New Zealand), one per market per run. Some of those are ordinary shop searches, so the
+store's own homepage has to confirm it runs on Shopify before the lead is kept.
 
 Stores built on Shopify say so in their footer, and search engines index that text.
 A few rotating searches per run (niche × target market) collect store domains; each
@@ -23,9 +27,23 @@ NICHES = (
     "supplements", "outdoor gear", "kids clothing", "tea", "candles", "bike parts",
 )
 MARKETS = ("UK", "Australia", "Canada", "Ireland", "New Zealand", "Netherlands", "Germany", "UAE")
-SEARCHES_PER_RUN = 4
-MAX_PER_RUN = 25
-MAX_AUDITS = 8  # homepage checks per run (+ PageSpeed when PAGESPEED_API_KEY is set)
+FOCUS_NICHES = ("skincare", "perfume", "coffee", "jewellery", "home decor", "fitness apparel", "kids clothing", "pet supplies")
+# Same order as FOCUS_NICHES, in the language German shops use
+_DE_NICHES = ("naturkosmetik", "parfum", "kaffee", "schmuck", "wohnaccessoires", "sportbekleidung", "kinderkleidung", "tierbedarf")
+# `site:.pk` and `site:.sa` return nothing on the free search, so those two name the country
+# (two searches each: fewer of those results turn out to be Shopify stores).
+FOCUS_QUERIES = (
+    ("PK", "{n} online store Pakistan cash on delivery"),
+    ("PK", "shopify {n} brand Pakistan online shop"),
+    ("SA", "{n} online store Saudi Arabia SAR"),
+    ("SA", "shopify {n} brand Riyadh Jeddah online shop"),
+    ("DE", "{n} online shop versandkostenfrei site:.de"),
+    ("AU", '"powered by shopify" {n} site:.com.au'),
+    ("NZ", '"powered by shopify" {n} site:.co.nz'),
+)
+SEARCHES_PER_RUN = 8  # the focus searches, then one from MARKETS
+MAX_PER_RUN = 40
+MAX_AUDITS = 40  # homepage checks per run (+ PageSpeed when PAGESPEED_API_KEY is set)
 
 _SKIP_HOSTS = (
     "shopify.com", "myshopify.com", "shopifycdn", "amazon.", "ebay.", "etsy.com", "facebook.com", "instagram.com",
@@ -42,9 +60,23 @@ _DIRECTORY = re.compile(
 
 def build_queries(day: int | None = None) -> list[str]:
     d = date.today().toordinal() if day is None else day
+    focus = [
+        q.format(n=(_DE_NICHES if iso == "DE" else FOCUS_NICHES)[(d + k) % len(FOCUS_NICHES)])
+        for k, (iso, q) in enumerate(FOCUS_QUERIES)
+    ]
     combos = [f'"powered by shopify" {n} {m}' for m in MARKETS for n in NICHES]
-    start = (d * SEARCHES_PER_RUN) % len(combos)
-    return (combos[start:] + combos[:start])[:SEARCHES_PER_RUN]
+    other = max(0, SEARCHES_PER_RUN - len(focus))
+    start = (d * other) % len(combos)
+    return focus + (combos[start:] + combos[:start])[:other]
+
+
+def store_country(host: str, *text: str) -> str:
+    """Country from the store's address or its own title/snippet; '' when neither says."""
+    from agent.quality.client_focus import MARKETS as FOCUS
+    from agent.quality.client_focus import market_from_host, market_from_text
+
+    iso = market_from_host(host) or market_from_text(*text)
+    return FOCUS[iso][0] if iso else ""
 
 
 def store_host(url: str) -> str:
@@ -76,6 +108,7 @@ def result_to_lead(row: dict[str, Any], query: str):
     if lead is not None:
         lead.lead_type = "client"  # type: ignore[assignment]
         lead.intent = "POTENTIAL_FIT"  # type: ignore[assignment]
+        lead.country = store_country(host, title, snippet) or lead.country
         lead.next_action = "Audit the store (speed, mobile, checkout), then email one specific improvement + offer."
     return lead
 
@@ -86,6 +119,9 @@ def add_audit(lead: Any, audit: Any = None) -> bool:
 
     result = audit if audit is not None else audit_site(str((lead.raw or {}).get("website") or lead.url))
     line = pitch_line(result)
+    site_name = (result.get("quick") or {}).get("site_name") or ""
+    if site_name and not site_name.startswith("http"):
+        lead.company = site_name  # search titles are often a blog headline
     lead.raw = {**(lead.raw or {}), "audit_issues": result.get("issues") or [], "pagespeed": result.get("pagespeed")}
     if not line:
         return False
@@ -133,13 +169,25 @@ class ShopifyStoresSource(LeadSourceAdapter):
                     leads.append(lead)
         audited = slow = 0
         if kwargs.get("audit", True):
-            for lead in leads[:MAX_AUDITS]:
+            from concurrent.futures import ThreadPoolExecutor
+
+            from ..site_audit import audit_site
+
+            audit = kwargs.get("audit_site") or audit_site
+            confirmed = []
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                jobs = [(lead, pool.submit(audit, lead.raw["website"])) for lead in leads[:MAX_AUDITS]]
+            for lead, job in jobs:
                 try:
-                    if add_audit(lead):
-                        slow += 1
+                    result = job.result()
                     audited += 1
+                    if not (result.get("quick") or {}).get("is_shopify"):
+                        continue  # another platform, or the homepage could not be read
+                    slow += add_audit(lead, result)
+                    confirmed.append(lead)
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"shopify_stores audit {lead.company}: {exc}")
+            leads = confirmed
         # Stores with a concrete problem first: those are the pitchable ones
         leads.sort(key=lambda l: 0 if (l.raw or {}).get("audit_issues") else 1)
         return FetchResult(leads=leads, errors=errors, meta={"queries": queries, "audited": audited, "with_issues": slow})

@@ -272,6 +272,7 @@ page = st.sidebar.radio(
     "Pages",
     [
         "Overview",
+        "Today's Clients",
         "Apply Assist",
         "All Opportunities",
         "Jobs",
@@ -417,6 +418,56 @@ if page == "Overview":
         f"{len(ov_data)} rows · newest Found at on top · "
         f"Found at = when found · Posted = date only · {date_label}"
     )
+
+elif page == "Today's Clients":
+    from agent.quality import client_focus as cf
+
+    _rows = store.load_all_opportunities()
+    _day = cf.daily_shortlist(_rows)
+    st.subheader("Today's best clients")
+    st.caption(
+        "Focus: " + ", ".join(cf.MARKETS[c][0] for c in cf.focus_config()["countries"])
+        + f" · {_day['passed']} of {_day['checked']} leads passed the strict filter · nothing is sent for you"
+    )
+    if not _day["picks"]:
+        st.info("No lead is strong enough today. Press **Hunt clients now** on the Clients page to look for more.")
+    for p in _day["picks"]:
+        r = p.record
+        with st.container(border=True):
+            st.markdown(f"**{r.company}** · {p.market_name} · {cf.OFFERS[p.offer][0]}")
+            st.write(p.reason)
+            st.write(f"Contact by {p.channel}: {p.contact}")
+            st.link_button("Open lead", r.company_website or r.source_url, key=f"open_{r.id}")
+            if p.caution:
+                st.warning(p.caution)
+            with st.expander("Draft message (check the facts before you send it)"):
+                st.text_input("Subject", p.draft["subject"], key=f"subj_{r.id}")
+                st.text_area("Message", p.draft["body"], height=300, key=f"body_{r.id}")
+            b1, b2 = st.columns(2)
+            for _col, _label, _outcome in ((b1, "I contacted them", "contacted"), (b2, "Not a fit", "skipped")):
+                if _col.button(_label, key=f"{_outcome}_{r.id}"):
+                    cf.mark_outcome(store, r, _outcome)
+                    st.rerun()
+    with st.expander("Why other leads were left out"):
+        st.dataframe([{"Reason": k, "Leads": v} for k, v in _day["rejected"].items()], hide_index=True)
+
+    _active = {r.id: r for r in _rows if (r.status or "").lower() in ("contacted", "replied", "call")}
+    if _active:
+        st.subheader("Clients you contacted")
+        for d in cf.follow_ups_due(_rows):
+            st.warning(f"Follow up with {d['company']}: no reply after {d['days']} days ({d['contact']})")
+        _who = st.selectbox(
+            "Client", list(_active), format_func=lambda i: f"{_active[i].company} ({_active[i].status})"
+        )
+        _what = st.selectbox("What happened?", ["replied", "call", "won", "lost"])
+        if st.button("Save result"):
+            cf.mark_outcome(store, _active[_who], _what)
+            st.rerun()
+    _rep = cf.outcome_report(_rows)
+    if _rep["rows"]:
+        st.subheader("What gets replies")
+        st.dataframe(_rep["rows"], hide_index=True, use_container_width=True)
+        st.caption("After 50 messages, offers and sources with 10+ messages and no reply are ranked lower.")
 
 elif page == "Apply Assist":
     st.subheader("Apply Assist — review before you send")

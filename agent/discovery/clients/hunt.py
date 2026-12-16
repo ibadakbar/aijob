@@ -279,9 +279,13 @@ def run_client_discovery(
         if key:
             seen_urls.add(key)
     records = public_records
-    # Prefer rows with any contact path
+    # Focus markets first (they get the limited contact lookups), then rows with any contact path
+    from agent.quality.client_focus import focus_config, market_of
+
+    focus = set(focus_config()["countries"])
     records.sort(
         key=lambda r: (
+            0 if market_of(r) in focus else 1,
             0 if r.contact_email else 1,
             0 if r.contact_phone else 1,
             0 if r.linkedin_url else 1,

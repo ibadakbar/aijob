@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 _LOCK = threading.Lock()
-_ACTED = {"applied", "interview", "interviewing", "offer", "hired", "drafted", "contacted", "replied"}
+_ACTED = {"applied", "interview", "interviewing", "offer", "hired", "drafted", "contacted", "replied", "call", "won"}
 _OPEN = {"", "new", "qualified", "needs_review"}
 
 

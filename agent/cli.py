@@ -61,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("backup", help="Backup workbook")
     sub.add_parser("ingest-leads", help="Sync leads_store.json → Excel (quality-gated)")
     sub.add_parser("hunt-clients", help="Run worldwide client hunter once (HN+RemoteOK+Remotive)")
+    sub.add_parser("daily-clients", help="Today's best few clients with a draft message each (nothing is sent)")
+    p_mark = sub.add_parser("mark-client", help="Record what happened with a client lead")
+    p_mark.add_argument("--id", required=True)
+    p_mark.add_argument("--outcome", required=True, choices=["contacted", "replied", "call", "won", "lost", "skipped"])
+    sub.add_parser("client-results", help="Replies, calls and wins by offer, market and source")
     sub.add_parser("hunt-founders", help="Run founder collector once (live YC + store)")
     sub.add_parser("hunt-recruiters", help="Run recruiter collector once")
     sub.add_parser("hunt-agencies", help="Run agency collector once (radar + store)")
@@ -188,6 +193,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "hunt-clients":
         print(json.dumps(run_client_discovery(store), indent=2, default=str))
+        return 0
+    if args.cmd in ("daily-clients", "mark-client", "client-results"):
+        from agent.quality import client_focus as cf
+
+        rows = store.load_all_opportunities()
+        if args.cmd == "mark-client":
+            rec = next((r for r in rows if r.id == args.id), None)
+            ok = rec is not None and cf.mark_outcome(store, rec, args.outcome)
+            print(json.dumps({"ok": ok, "id": args.id, "outcome": args.outcome}))
+            return 0 if ok else 1
+        if args.cmd == "client-results":
+            report = {**cf.outcome_report(rows), "follow_ups_due": cf.follow_ups_due(rows)}
+        else:
+            report = cf.daily_shortlist(rows)
+            report["picks"] = [p.to_dict() for p in report["picks"]]
+        print(json.dumps(report, indent=2, default=str))
         return 0
     if args.cmd == "hunt-founders":
         print(json.dumps(run_founder_discovery(store), indent=2, default=str))

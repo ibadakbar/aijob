@@ -18,6 +18,7 @@ import socket
 import ssl
 import time
 from datetime import datetime, timezone
+from html import unescape
 from typing import Any
 from urllib.parse import urlparse
 
@@ -94,7 +95,10 @@ def analyse_html(page: str, host: str) -> dict[str, Any]:
             third.add(h.removeprefix("www."))
     imgs = re.findall(r"(?is)<img\b[^>]*>", page)
     no_lazy = [i for i in imgs if "lazy" not in i.lower()]
+    name = re.search(r'(?is)<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']+)', page)
     return {
+        "is_shopify": bool(re.search(r"cdn\.shopify\.com|Shopify\.shop\b|/cdn/shop/", page)),
+        "site_name": unescape(name.group(1)).strip()[:80] if name else "",
         "html_kb": round(len(page.encode("utf-8", "ignore")) / 1024),
         "scripts": len(scripts),
         "third_party_hosts": sorted(third)[:12],
@@ -129,8 +133,6 @@ def issues(audit: dict[str, Any], psi: dict[str, Any] | None = None) -> list[str
         found.append(f"mobile PageSpeed score {psi['score']}/100")
     if psi and (psi.get("lcp_s") or 0) > 4:
         found.append(f"main content appears after {psi['lcp_s']} s on mobile (LCP)")
-    if (audit.get("response_s") or 0) > 1.5:
-        found.append(f"server responds in {audit['response_s']} s")
     if (audit.get("html_kb") or 0) > 500:
         found.append(f"homepage HTML is {audit['html_kb']} KB")
     if (audit.get("scripts") or 0) > 40:
@@ -146,6 +148,8 @@ def issues(audit: dict[str, Any], psi: dict[str, Any] | None = None) -> list[str
         found.append(f"SSL certificate expires in {days} days")
     if audit.get("status") and audit["status"] >= 400:
         found.append(f"homepage returns HTTP {audit['status']}")
+    if (audit.get("response_s") or 0) > 1.5:  # last: partly our own distance from the server
+        found.append(f"server responds in {audit['response_s']} s")
     return found
 
 

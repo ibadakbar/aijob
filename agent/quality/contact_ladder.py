@@ -55,6 +55,12 @@ class ContactVerdict:
     drop_reason: str = ""
 
 
+def is_plausible_phone(raw: str) -> bool:
+    """False for empty values and page noise such as '1 2 3 4 5 6 7 8 9 10' (pagination)."""
+    digits = _digits_phone(raw)
+    return 8 <= len(digits) <= 15 and len(set(digits)) > 2 and "1234567" not in digits
+
+
 def extract_published_phone(*blobs: str) -> str:
     """Return a phone only when clearly present in published text — never invent."""
     for blob in blobs:
@@ -64,10 +70,10 @@ def extract_published_phone(*blobs: str) -> str:
             r"(?i)(?:phone|tel|mobile|whatsapp|call)\s*[:#]?\s*((?:\+|00)?[\d][\d\s\-().]{7,18}\d)",
             text,
         )
-        if labeled:
+        if labeled and is_plausible_phone(labeled.group(1)):
             return re.sub(r"\s+", " ", labeled.group(1)).strip()
         tel = re.search(r"tel:([+\d][\d\-().\s]{6,})", text, re.I)
-        if tel:
+        if tel and is_plausible_phone(tel.group(1)):
             return re.sub(r"\s+", " ", tel.group(1)).strip()
     return ""
 

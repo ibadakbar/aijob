@@ -22,7 +22,7 @@ from typing import Any
 
 from agent.models.opportunity import OpportunityRecord
 
-_POSITIVE = {"applied", "interview", "interviewing", "offer", "hired", "drafted", "contacted", "replied"}
+_POSITIVE = {"applied", "interview", "interviewing", "offer", "hired", "drafted", "contacted", "replied", "call", "won"}
 _NEGATIVE = {"skipped", "rejected", "not_interested", "ignored", "archived"}
 
 
