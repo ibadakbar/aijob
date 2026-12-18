@@ -297,13 +297,19 @@ class WebPostsSource(LeadSourceAdapter):
             from agent.discovery.jobs.google_dorks import _search_ddgs
         except Exception as exc:  # noqa: BLE001
             return FetchResult(errors=[f"web_posts: search backend unavailable: {exc}"])
+        from ._post_age import max_age_days, post_date
+
         leads, errors, seen = [], [], set()
+        stale = undated = 0
+        max_days = max_age_days()
+        today = date.today()
         queries = kwargs.get("queries") or build_queries()
         for i, q in enumerate(queries):
             if i:
                 time.sleep(2.0)  # be gentle with the search engines
             try:
-                rows = _search_ddgs(q, num=10)
+                # Past day only: these posts go stale fast (the post date is checked below)
+                rows = _search_ddgs(q, num=10, timelimit="d")
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"web_posts {q!r}: {exc}")
                 continue
@@ -314,6 +320,16 @@ class WebPostsSource(LeadSourceAdapter):
                     errors.append(f"web_posts parse: {exc}")
                     continue
                 if lead and lead.id not in seen:
+                    posted = post_date(lead.url, f"{row.get('body') or ''} {row.get('title') or ''}", today)
+                    if posted is None:
+                        undated += 1
+                        continue
+                    if (today - posted).days > max_days:
+                        stale += 1
+                        continue
+                    lead.published_date = posted.isoformat()
+                    for ev in lead.evidence:
+                        ev.published_date = lead.published_date
                     if not lead.country:
                         from agent.quality.client_focus import MARKETS, market_from_text
 
@@ -321,4 +337,10 @@ class WebPostsSource(LeadSourceAdapter):
                         lead.country = MARKETS[iso][0] if iso else lead.country
                     seen.add(lead.id)
                     leads.append(lead)
-        return FetchResult(leads=leads, errors=errors, meta={"queries": queries, "raw_count": len(leads)})
+        if stale or undated:
+            log.info("web_posts: dropped %d posts older than %d days and %d with no date", stale, max_days, undated)
+        return FetchResult(
+            leads=leads,
+            errors=errors,
+            meta={"queries": queries, "raw_count": len(leads), "dropped_old": stale, "dropped_undated": undated},
+        )

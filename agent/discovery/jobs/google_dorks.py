@@ -514,7 +514,8 @@ def _search_serpapi(query: str, *, num: int = 8) -> list[dict[str, Any]]:
     return out
 
 
-def _search_ddgs(query: str, *, num: int = 8) -> list[dict[str, Any]]:
+def _search_ddgs(query: str, *, num: int = 8, timelimit: str = "m") -> list[dict[str, Any]]:
+    """Free web search. timelimit: d (past day), w, m (default) or y."""
     try:
         from ddgs import DDGS
     except ImportError:
@@ -538,7 +539,7 @@ def _search_ddgs(query: str, *, num: int = 8) -> list[dict[str, Any]]:
         tried += 1
         try:
             rows = list(
-                DDGS().text(query, max_results=num, backend=backend, timelimit="m")
+                DDGS().text(query, max_results=num, backend=backend, timelimit=timelimit)
             )
             breaker.ok(name)
             if rows:

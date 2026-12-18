@@ -69,7 +69,7 @@ def test_market(kw, market):
     [
         ({"source_name": "remoteok"}, "job ad, not a client"),
         ({"source_name": "ycombinator"}, "job ad, not a client"),
-        ({"posted_date": "2026-10-01"}, "signal is too old"),
+        ({"posted_date": "2026-10-01"}, "post is older than 2 days"),
         ({"intent_classification": "POTENTIAL_FIT"}, "no clear reason to buy now"),
         ({"role_or_title": "Senior Backend Developer (Kotlin/Java)", "description": "react saas"}, "does not match an offer"),
         ({"description": "equity only for now"}, "unpaid or equity only"),

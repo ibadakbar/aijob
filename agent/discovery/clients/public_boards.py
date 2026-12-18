@@ -19,6 +19,7 @@ from agent.activity_log import note, scrape_done, scrape_start
 from agent.models.opportunity import OpportunityRecord, make_opportunity_id, now_discovered
 from agent.quality.contact_ladder import apply_contact_ladder_to_record
 from agent.scoring.scores import score_client
+from leads.engine.sources._post_age import is_fresh, is_post_source
 
 log = logging.getLogger("opportunity_agent")
 
@@ -221,6 +222,8 @@ def fetch_public_client_leads(*, limit: int = 40) -> list[OpportunityRecord]:
         rec = _lead_to_client_record(lead)
         if not rec:
             return None
+        if is_post_source(rec.source_name) and not is_fresh(rec.posted_date):
+            return None  # "need a developer" posts: last couple of days only (undated = old)
         key = (rec.source_url or "").rstrip("/").casefold()
         if not key or key in seen:
             return None

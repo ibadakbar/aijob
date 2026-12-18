@@ -144,6 +144,11 @@ def _lead_to_client_record(lead: dict[str, Any]) -> OpportunityRecord | None:
     )
     if not matches_profile(blob):
         return None
+    from leads.engine.sources._post_age import is_fresh, is_post_source
+
+    posted = str(lead.get("published_date") or lead.get("posted_date") or "")[:10]
+    if is_post_source(str(lead.get("source") or "")) and not is_fresh(posted):
+        return None  # "need a developer" posts: last couple of days only (undated = old)
 
     contacts = lead.get("contacts") if isinstance(lead.get("contacts"), list) else []
     raw = lead.get("raw") if isinstance(lead.get("raw"), dict) else {}

@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 from agent.models.opportunity import OpportunityRecord, norm_key, parse_datetime_flexible
 from agent.quality.contact_ladder import is_plausible_phone
+from leads.engine.sources._post_age import is_post_source, max_age_days
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "default.yaml"
 PORTFOLIO = "https://ibadakbar.netlify.app"
@@ -183,6 +184,10 @@ def buying_signal(rec: OpportunityRecord, *, today: date | None = None) -> tuple
         if age is not None and age <= 30:
             return "growing", "Building its first team", 12
         return "", "signal is too old", 0
+    if is_post_source(source) and (rec.intent_classification or "").upper() == "EXPLICIT_DEMAND":
+        if posted is not None and posted <= max_age_days():
+            return "asked", "Publicly asked for a developer" + (" today" if posted == 0 else f" {posted} day(s) ago"), 40
+        return "", "post is older than %d days" % max_age_days(), 0
     if (rec.intent_classification or "").upper() == "EXPLICIT_DEMAND":
         if age is not None and age <= (30 if posted is not None else 14):
             return "asked", "Publicly asked for a developer", 40
@@ -493,3 +498,18 @@ def follow_ups_due(
                 }
             )
     return sorted(due, key=lambda d: -d["days"])
+
+
+def fresh_posts(rows: Iterable[OpportunityRecord], *, today: date | None = None) -> list[OpportunityRecord]:
+    """Open "need a developer" posts from the last couple of days, newest first, whether
+    or not they have a published contact (a public reply on the post is the contact)."""
+    today = today or date.today()
+    limit = max_age_days()
+    out = []
+    for r in rows:
+        if not is_post_source(r.source_name) or (r.status or "").strip().lower() not in _OPEN:
+            continue
+        age = _age_days(r.posted_date, today)
+        if age is not None and 0 <= age <= limit:
+            out.append(r)
+    return sorted(out, key=lambda r: (r.posted_date or "", r.discovered_date or ""), reverse=True)

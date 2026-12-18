@@ -429,6 +429,30 @@ elif page == "Today's Clients":
         "Focus: " + ", ".join(cf.MARKETS[c][0] for c in cf.focus_config()["countries"])
         + f" · {_day['passed']} of {_day['checked']} leads passed the strict filter · nothing is sent for you"
     )
+    _fresh = cf.fresh_posts(_rows)
+    st.subheader(f"New hiring posts (last {cf.max_age_days()} days)")
+    st.caption(
+        "Facebook groups, LinkedIn, X, Reddit, Hacker News and the Shopify forum. Reply fast: these go stale "
+        "in days. Older or undated posts are no longer saved."
+    )
+    if not _fresh:
+        st.info("No fresh posts right now. The client hunt runs every 20 minutes and adds new ones here.")
+    for r in _fresh[:30]:
+        _age = cf._age_days(r.posted_date, date.today())
+        _when = "today" if _age == 0 else ("yesterday" if _age == 1 else f"{_age} days ago")
+        with st.container(border=True):
+            st.markdown(f"**{r.role_or_title[:140]}**")
+            st.caption(f"{r.company} · posted {_when} · {r.country or 'location not stated'} · {r.source_name}")
+            c1, c2, c3 = st.columns(3)
+            c1.link_button("Open post", r.source_url, key=f"fp_open_{r.id}")
+            if c2.button("I replied", key=f"fp_contacted_{r.id}"):
+                cf.mark_outcome(store, r, "contacted")
+                st.rerun()
+            if c3.button("Not a fit", key=f"fp_skipped_{r.id}"):
+                cf.mark_outcome(store, r, "skipped")
+                st.rerun()
+
+    st.subheader("Best clients to message")
     if not _day["picks"]:
         st.info("No lead is strong enough today. Press **Hunt clients now** on the Clients page to look for more.")
     for p in _day["picks"]:

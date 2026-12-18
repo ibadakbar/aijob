@@ -93,6 +93,7 @@ engines:
     enabled: true
     discover: true
     limit: 150
+    max_post_age_days: 2  # "need a developer" posts (Facebook groups, LinkedIn, X, Reddit, HN, Shopify forum): keep only this fresh; undated = dropped
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
     sources:              # extra FREE client sources (public pages / public APIs only)
       reddit: true          # r/forhire r/hiring r/jobbit r/slavelabour + r/startups r/SaaS r/Entrepreneur r/smallbusiness
