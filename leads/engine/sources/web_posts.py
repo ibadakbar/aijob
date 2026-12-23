@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ..model import SearchCriteria
-from ._client_signal import is_client_post
+from ._client_signal import STACK_RE, is_client_post
 from ._lead_builder import build_post_lead
 from .base import FetchResult, LeadSourceAdapter, SourceMeta
 
@@ -199,6 +199,59 @@ _X_SELF_PROMO = re.compile(
 )
 
 
+# X noise: job-board / recruiter accounts, reposts of other companies' jobs, replies,
+# profile pages, people looking for work. Real client posts come from the buyer itself.
+_X_POST_URL = re.compile(r"(?i)(?:x|twitter)\.com/[^/]+/status(?:es)?/\d+")
+_X_BOARD_ACCOUNT = re.compile(
+    r"(?i)jobs?\b|jobber|recruit|hiring\s*(?:hub|alert|board)|\btalent|careers?\b|\bhr\b|vacanc|"
+    r"job\s*board|remote\s*work\b|opportunit"
+)
+_X_REPOST = re.compile(
+    r"(?i)\b(?:job|hiring)\s+alert\b|#(?:remotejobs|jobs|jobalert|techjobs|jobsearch)\b|"
+    r"\b\d{2,}\s+(?:open\s+)?(?:remote\s+)?(?:\w+\s+)?(?:roles|jobs|positions|openings)\b|"
+    r"\b(?:opening|position|role)\s+is\s+(?:now\s+)?(?:closed|filled)\b|\bapply\s+(?:here|via|now|link)\b"
+)
+_X_JOB_SEEKER = re.compile(
+    r"(?i)\blooking\s+for\s+(?:a\s+)?(?:new\s+)?(?:full[-\s]?time\s+|part[-\s]?time\s+|remote\s+)?(?:job|role|position|work)\b|"
+    r"\bi(?:'|’)?m\s+(?:a\s+)?freelance\b|\bi\s+am\s+(?:a\s+)?freelance\b"
+)
+# "Buffer Is Hiring" posted by someone else (a capitalised name, not "my agency is hiring")
+_X_THIRD_PARTY = re.compile(r"\b([A-Z][\w.&-]{1,30})\s+(?:is|Is|IS)\s+(?:now\s+)?(?:hiring|Hiring|HIRING)\b")
+
+
+# Replies quoted without the @: "Hi Jackson, ..." / "Hey, documenting your journey ..."
+_X_GREETING_REPLY = re.compile(r"(?i)^(?:hi|hey|hello)\b(?!\s+(?:everyone|all|guys|folks|devs|developers|twitter|x)\b)[^.!?\n]{0,25}[,!]")
+_X_INDIA_PAY = re.compile(r"₹|\b\d+\s*(?:-|–|to)?\s*\d*\s*LPA\b")
+
+
+def x_noise_reason(url: str, title: str, snippet: str) -> str:
+    """Why an X result is not a buyer's own post ('' when it may be one)."""
+    if not _X_POST_URL.search(url or ""):
+        return "not a single post (profile, replies page or article)"
+    account, _, post = (title or "").partition(" on X:")
+    post = (post or "").strip().lstrip('"“ ').strip()
+    if post.startswith("@") or (snippet or "").lstrip().startswith("@") or _X_GREETING_REPLY.match(post):
+        return "reply to someone else's post"
+    from agent.quality.geo_gate import _INDIA_FALSE_POSITIVE, _INDIA_MARKERS
+
+    blob = f"{title} {snippet}"
+    if _X_INDIA_PAY.search(blob) or (_INDIA_MARKERS.search(blob) and not _INDIA_FALSE_POSITIVE.search(blob)):
+        return "India role (not a target market)"
+    if _X_BOARD_ACCOUNT.search(account):
+        return "job board or recruiter account"
+    text = f"{post} {snippet}"
+    if _X_REPOST.search(text):
+        return "job repost or closed opening"
+    if _X_JOB_SEEKER.search(text) or _X_SELF_PROMO.search(text):
+        return "developer or job seeker, not a buyer"
+    m = _X_THIRD_PARTY.search(text)
+    if m and m.group(1).casefold() not in ("we", "who", "team", "everyone", "company", "agency", "startup", "it", "this") and m.group(1).casefold() not in f"{account} {url}".casefold():
+        return "reposting another company's job"
+    if not STACK_RE.search(f"{title} {snippet}"):
+        return "not your stack"
+    return ""
+
+
 def _x_hiring_post(text: str) -> bool:
     """A company/founder hiring post on X, not a developer advertising themselves."""
     return bool(_X_HIRING.search(text)) and not _X_SELF_PROMO.search(text)
@@ -264,6 +317,8 @@ def result_to_lead(item: dict[str, Any]):
         return None
     text = f"{title}\n{snippet}"
     label = _label_for(url)
+    if label == "X" and x_noise_reason(url, title, snippet):
+        return None
     if not is_client_post(text):
         lang = foreign_buyer_lang(text)
         if lang:

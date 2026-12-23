@@ -23,6 +23,18 @@ from agent.activity_log import engine_done, engine_start, found_contact, note, s
 from agent.scoring.scores import score_client
 from agent.storage.excel_store import ExcelStore
 
+
+def _clients_cfg() -> dict[str, Any]:
+    """engines.clients from agent/config/default.yaml ({} when unreadable)."""
+    try:
+        import yaml
+
+        cfg = Path(__file__).resolve().parents[3] / "agent" / "config" / "default.yaml"
+        data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+        return dict((data.get("engines") or {}).get("clients") or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
 ROOT = Path(__file__).resolve().parents[3]
 LEADS_STORE = ROOT / "leads" / "store" / "leads_store.json"
 CONFIG = ROOT / "agent" / "config" / "default.yaml"
@@ -273,6 +285,22 @@ def run_client_discovery(
         disc = {**(disc or {}), "public_boards_error": str(exc)}
         note(f"public_boards error: {exc}")
 
+    # Local businesses with a phone but no website (OpenStreetMap), a couple of cities a day
+    osm_records: list[OpportunityRecord] = []
+    try:
+        from agent.discovery.clients.public_boards import _due, _source_toggles
+
+        if _source_toggles().get("osm_businesses", True) and _due("osm_businesses", 24):
+            from agent.discovery.clients.osm_businesses import fetch_osm_businesses
+
+            note("clients → OpenStreetMap businesses with no website…")
+            known = [r.source_url for r in store.load_all_opportunities() if r.source_name == "osm_no_website"]
+            osm_records, osm_errors = fetch_osm_businesses(skip_urls=known)
+            note(f"osm_businesses → {len(osm_records)} new" + (f" (errors: {'; '.join(osm_errors)[:200]})" if osm_errors else ""))
+    except Exception as exc:  # noqa: BLE001
+        note(f"osm_businesses error: {exc}")
+    public_records.extend(osm_records)
+
     records = harvest_clients_from_store(limit=limit * 3)
     # Merge public board hits first (fresh demand)
     seen_urls = {(r.source_url or "").rstrip("/").casefold() for r in public_records}
@@ -302,11 +330,18 @@ def run_client_discovery(
     try:
         from agent.enrichment.contact_chain import enrich_record_contact_chain
 
+        searches_left = int(_clients_cfg().get("contact_searches_per_run", 10)) if discover else 0
         for rec in records[: min(60, len(records))]:
             if rec.contact_email and (rec.contact_phone or getattr(rec, "contact_whatsapp", "")):
                 continue
+            if rec.source_name == "osm_no_website":
+                continue  # no website to read; the map already gave the phone
+            # Leads with no own website (directory / news page) may use a web search
+            may_search = searches_left > 0 and not rec.contact_email
+            if may_search:
+                searches_left -= 1
             try:
-                cr = enrich_record_contact_chain(rec, max_pages=4)
+                cr = enrich_record_contact_chain(rec, max_pages=4, allow_search=may_search)
                 if cr.get("changed"):
                     chain_hits += 1
                     found_contact(

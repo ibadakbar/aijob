@@ -466,6 +466,8 @@ class AgentRunner:
             results["enrichment"] = run_contact_chain_enrichment(
                 self.store,
                 limit=int(ecfg.get("limit", 20)),
+                client_limit=int(ecfg.get("client_limit", 30)),
+                search_budget=int(ecfg.get("search_budget", 15)),
             )
         if engine in ("all", "enrichment", "enrich", "jobs") and self._engine_on("stale_jobs", True):
             # Jobs open 45+ days / reposted -> Next Action "contract_pitch"
@@ -574,6 +576,8 @@ class AgentRunner:
                 return run_contact_chain_enrichment(
                     self.store,
                     limit=int(ecfg.get("limit", 20)),
+                    client_limit=int(ecfg.get("client_limit", 30)),
+                    search_budget=int(ecfg.get("search_budget", 15)),
                 )
 
             workers = [

@@ -46,6 +46,7 @@ DEFAULT_FOCUS: dict[str, Any] = {
     "daily_count": 5,
     "max_outside": 1,
     "max_per_country": 2,
+    "max_no_website": 2,
 }
 
 OUTCOMES = ("contacted", "replied", "call", "won", "lost", "skipped")
@@ -73,6 +74,10 @@ OFFERS: dict[str, tuple[str, re.Pattern[str]]] = {
             r"(?i)\b(dashboards?|saas|react(?:\.?js)?|next\.?js|typescript|node\.?js|full[\s-]?stack|"
             r"front[\s-]?end|web (?:app|development|developer))\b"
         ),
+    ),
+    "website": (
+        "Simple business website",
+        re.compile(r"(?i)\bno website\b"),
     ),
 }
 
@@ -178,6 +183,10 @@ def buying_signal(rec: OpportunityRecord, *, today: date | None = None) -> tuple
         if age is not None and age <= 45:
             return "raised", "Recently raised money", 20
         return "", "signal is too old", 0
+    if source == "osm_no_website":
+        social = "has a social media page" in (rec.description or "") or "social page" in (rec.evidence or "")
+        reason = "Has a phone but no website on the map" + (", and sells through social media" if social else "")
+        return "no_website", reason, 18 + (5 if social else 0)
     if (rec.opportunity_type or "").lower() == "agency":
         return "agency", "Agency that may pass on extra development work", 22
     if source in ("first_hires", "web_posts_signal"):
@@ -288,6 +297,16 @@ def evaluate(
         market = ""
     score = points + contact_points + (40 if market else 0) + (20 if offer == cfg["offer"] else 8)
     caution = ""
+    if signal == "no_website":
+        caution = "Map data can be out of date: check Google Maps that they're open and have no website before you contact them."
+        if market in ("AU", "NZ"):
+            score -= 10
+            caution += (
+                " Australia and New Zealand: marketing SMS, WhatsApp messages and emails need consent, so phone "
+                "them instead."
+            )
+        elif market in ("PK", "SA"):
+            caution += " Send one short message and don't chase if they don't answer."
     if market == "DE" and signal != "asked":
         score -= 15
         caution = (
@@ -333,6 +352,8 @@ def daily_shortlist(
     chosen: list[Pick] = []
     seen: set[str] = set()
     per: Counter[str] = Counter()
+    no_site = 0
+    max_no_site = int(cfg.get("max_no_website", 2))
     # First pass spreads picks over the focus markets; the second fills what is left from them.
     for cap in (int(cfg["max_per_country"]), count):
         for p in passed:
@@ -340,9 +361,19 @@ def daily_shortlist(
             keys = _company_keys(p.record)
             if len(chosen) >= count or per[p.market] >= limit or keys & seen:
                 continue
+            if p.signal == "no_website":
+                if no_site >= max_no_site:
+                    continue
+                no_site += 1
             chosen.append(p)
             seen |= keys
             per[p.market] += 1
+    # Keep one slot for a local business with no website (cold, but the only source with
+    # many leads in Pakistan and Saudi Arabia) when one passed but scored below the rest.
+    if max_no_site and not no_site and len(chosen) >= count:
+        spare = next((p for p in passed if p.signal == "no_website" and not _company_keys(p.record) & seen), None)
+        if spare is not None:
+            chosen[min(range(len(chosen)), key=lambda i: chosen[i].score)] = spare
     chosen.sort(key=lambda p: -p.score)
     for p in chosen:
         p.draft = build_draft(p)
@@ -375,6 +406,25 @@ def build_draft(pick: Pick) -> dict[str, str]:
             "I'm a full-stack developer who works with Shopify, Liquid and React. I can fix this as a small "
             "fixed-price job and show you the before and after numbers.\n\n"
             "Should I send you a short list of what I'd change first?"
+        )
+    elif pick.signal == "no_website":
+        city = (r.location or "").split(",")[-1].strip() or "your area"
+        subject = f"A website for {r.company}"
+        if shop:
+            idea = (
+                f"Many customers in {city} now order from their phone. A simple Shopify store would let them "
+                "browse your products and order, with cash on delivery or card, and you can share the link on "
+                "WhatsApp and social media."
+            )
+        else:
+            idea = (
+                "A simple website with your services, prices, location and a WhatsApp/call button helps people "
+                "find you on Google and contact you straight away."
+            )
+        body = (
+            f"I came across {r.company} on the map but couldn't find a website for you.\n\n{idea}\n\n"
+            "I'm a web developer and I can build it for a fixed price. Would you like me "
+            "to send a quick example of how it could look?"
         )
     elif pick.signal == "agency":
         work = "Shopify and React" if shop else "React and Next.js"

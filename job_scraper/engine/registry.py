@@ -1,4 +1,4 @@
-"""Employer-registry sweep: read a rotating slice of ~29k employer boards per cycle.
+"""Employer-registry sweep: read a rotating slice of ~31k employer boards per cycle.
 
 Ported idea: career-ops ``scan`` over its employer registry (data CC BY 4.0,
 see job_scraper/data/employers/README.md). The registry is a list of
@@ -47,6 +47,8 @@ ATS_KEYS = (
     "personio",
     "recruitee",
     "teamtailor",
+    "pinpoint",
+    "homerun",
 )
 
 

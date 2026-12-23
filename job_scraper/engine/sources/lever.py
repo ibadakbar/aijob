@@ -12,13 +12,21 @@ from ..sponsorship import classify_sponsorship
 from .base import FetchResult, SourceAdapter, SourceMeta
 
 URL = "https://api.lever.co/v0/postings/{site}"
+EU_URL = "https://api.eu.lever.co/v0/postings/{site}"
+
+
+def postings_url(site: str) -> str:
+    """US host, or the EU host for a token written ``eu:<site>`` (jobs.eu.lever.co boards)."""
+    if site.lower().startswith("eu:"):
+        return EU_URL.format(site=site[3:])
+    return URL.format(site=site)
 
 
 class LeverSource(SourceAdapter):
     meta = SourceMeta(
         name="lever",
         official_api=True,
-        notes="Public postings API; mode=json. EU host api.eu.lever.co not auto-probed.",
+        notes="Public postings API; mode=json. Token eu:<site> reads the EU host api.eu.lever.co.",
     )
 
     def fetch(
@@ -39,7 +47,7 @@ class LeverSource(SourceAdapter):
                 continue
             qs = urlencode({"mode": "json", "limit": 100})
             try:
-                data = fetch_json(f"{URL.format(site=site)}?{qs}")
+                data = fetch_json(f"{postings_url(site)}?{qs}")
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"lever/{site}: {exc}")
                 continue

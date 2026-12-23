@@ -30,6 +30,8 @@ from agent.quality.screening import (
     apply_warm_contact,
     audit_path,
     classify_tier,
+    profile_is_web_stack,
+    stack_verdict,
     employment_types,
     required_years,
     title_text,
@@ -129,6 +131,7 @@ def apply_quality_gates(
         "drop_title": 0,
         "drop_seniority": 0,
         "drop_years": 0,
+        "drop_stack_missing": 0,
         "drop_employment_type": 0,
         "drop_salary": 0,
         "drop_agency": 0,
@@ -355,6 +358,8 @@ class _Screen:
         cfg = _screening_config()
         self.agency_mode = str(cfg.get("agency_mode") or "flag")
         self.years_slack = int(cfg.get("years_drop_above", 3))
+        # Generic titles must show the web stack in the JD (off for non-web profiles)
+        self.stack_check = bool(cfg.get("stack_check", True)) and self.enabled and profile_is_web_stack(prof)
         self.agencies = list(cfg.get("agencies") or []) + list(DEFAULT_AGENCIES)
         self.audit = FilterAudit()
         self.agency_note = ""
@@ -379,6 +384,14 @@ class _Screen:
         self.audit.keep(hits)
         if why.startswith("title_mixed_stack:"):
             add_note(rec, "mixed_stack=" + why.split(":", 1)[1])
+
+        if self.stack_check:
+            stack = stack_verdict(rec)
+            if stack == "missing":
+                self.audit.drop("stack_missing", rec.role_or_title or "")
+                return "stack_missing:JD names no React/Next.js/TypeScript/Node stack"
+            if stack == "unverified":
+                add_note(rec, "stack_unverified")
 
         tier = classify_tier(rec.role_or_title or "")
         if self.levels and tier != "mid" and tier not in self.levels:

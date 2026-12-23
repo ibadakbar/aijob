@@ -16,6 +16,7 @@
 {"t": "3y-health", "c": "3Y Health"}
 {"t": "42dot", "c": "42dot"}
 {"t": "5bluesoftware", "c": "5Blue Software"}
+{"t": "80000hours", "c": "80,000 Hours"}
 {"t": "805title", "c": "805Title"}
 {"t": "829studios", "c": "829 Studios"}
 {"t": "8fleet-inc", "c": "8Fleet Inc."}
@@ -28,6 +29,7 @@
 {"t": "a16z-new-media", "c": "Andreessen Horowitz"}
 {"t": "a2zradiology", "c": "a2z Radiology AI"}
 {"t": "aacigroup", "c": "AACI Group"}
+{"t": "aarden", "c": "Aarden"}
 {"t": "aaru", "c": "Aaru"}
 {"t": "abacum", "c": "Abacum"}
 {"t": "abby-care", "c": "Abby Care"}
@@ -45,6 +47,7 @@
 {"t": "access", "c": "ACCESS"}
 {"t": "Accord", "c": "Accord"}
 {"t": "accurx", "c": "Accurx"}
+{"t": "acd", "c": "AIA Contract Documents"}
 {"t": "aceve", "c": "Aceve"}
 {"t": "achilleshr", "c": "AchillesHR"}
 {"t": "achira", "c": "Achira"}
@@ -53,6 +56,7 @@
 {"t": "acquird", "c": "Acquird.io"}
 {"t": "acquisition", "c": "Acquisition.com"}
 {"t": "act-security", "c": "Act Security"}
+{"t": "activesite", "c": "Active Site Research, Inc."}
 {"t": "adapt", "c": "Adapt API"}
 {"t": "adaption", "c": "Adaption"}
 {"t": "adaptive", "c": "Adaptive"}
@@ -88,6 +92,7 @@
 {"t": "agi-inc", "c": "AGI"}
 {"t": "agiholdings", "c": "American Growth Insurance"}
 {"t": "agility.io", "c": "AgilityIO"}
+{"t": "agon", "c": "Agon"}
 {"t": "agzen", "c": "AgZen"}
 {"t": "aiand", "c": "ai&"}
 {"t": "aibidia", "c": "Aibidia"}
@@ -107,6 +112,7 @@
 {"t": "airgoods", "c": "Airgoods"}
 {"t": "airops", "c": "AirOps"}
 {"t": "airspace-intelligence.com", "c": "Air Space Intelligence"}
+{"t": "airspeed", "c": "Airspeed"}
 {"t": "airtasker", "c": "Airtasker"}
 {"t": "airwallex", "c": "Airwallex"}
 {"t": "aisle", "c": "AISLE"}
@@ -144,6 +150,7 @@
 {"t": "almabase", "c": "Almabase"}
 {"t": "almedia", "c": "Almedia"}
 {"t": "almetra", "c": "Almetra"}
+{"t": "aloe-identity", "c": "Aloe Identity"}
 {"t": "alohi", "c": "Alohi SA"}
 {"t": "alotten-inc", "c": "Alotten"}
 {"t": "alpacahealth", "c": "Alpaca Health"}
@@ -155,9 +162,11 @@
 {"t": "alternativepayments", "c": "Alternative Payments"}
 {"t": "altimate", "c": "Altimate AI"}
 {"t": "altis", "c": "Altis"}
+{"t": "altruistiq", "c": "Expanding Circle Ltd"}
 {"t": "altura", "c": "Altura"}
 {"t": "alva-energy", "c": "Alva Energy"}
 {"t": "amagistechcareers", "c": "AmagisTech"}
+{"t": "amari", "c": "Amari"}
 {"t": "amber", "c": "amber"}
 {"t": "ambiencehealthcare", "c": "Ambience Healthcare"}
 {"t": "ambient.ai", "c": "Ambient.ai"}
@@ -177,8 +186,11 @@
 {"t": "Ampersand", "c": "Ampersand"}
 {"t": "amplify", "c": "Amplify"}
 {"t": "amplitude", "c": "Amplitude"}
+{"t": "amplo", "c": "Amplo"}
 {"t": "Anagram", "c": "Anagram"}
 {"t": "analog", "c": "Analog"}
+{"t": "anam", "c": "Anam"}
+{"t": "anara", "c": "Anara"}
 {"t": "ancora", "c": "Ancora Srl"}
 {"t": "ande", "c": "Ande"}
 {"t": "andel", "c": "Andel"}
@@ -207,6 +219,7 @@
 {"t": "antioch", "c": "Antioch"}
 {"t": "antithesis", "c": "Antithesis"}
 {"t": "anuvaya", "c": "Anuvaya Labs"}
+{"t": "anvil-robotics", "c": "Anvil Robotics"}
 {"t": "anvilcarbon", "c": "Anvil Capture Systems Inc"}
 {"t": "anyone-ai", "c": "Anyone AI"}
 {"t": "anyscale", "c": "Anyscale"}
@@ -292,6 +305,7 @@
 {"t": "ashby", "c": "Ashby"}
 {"t": "ashgro", "c": "Ashgro"}
 {"t": "asimov", "c": "Asimov"}
+{"t": "askdragonfly", "c": "Dragonfly"}
 {"t": "aslan", "c": "Aslan"}
 {"t": "aso-careers", "c": "Agresta, Storms & O’Leary"}
 {"t": "Aspora", "c": "Aspora"}
@@ -301,9 +315,11 @@
 {"t": "assorthealth", "c": "Assort Health"}
 {"t": "assured", "c": "Assured"}
 {"t": "assured-health", "c": "Assured"}
+{"t": "assuredspace", "c": "Assured Space"}
 {"t": "astera", "c": "Astera Institute"}
 {"t": "asteriAI", "c": "Asteri AI"}
 {"t": "astra", "c": "Astra"}
+{"t": "AstralisFoundation", "c": "Astralis Foundation"}
 {"t": "Astro-Mechanica", "c": "Astro Mechanica"}
 {"t": "astrocade", "c": "Astrocade"}
 {"t": "astronomer", "c": "Astronomer"}
@@ -313,6 +329,7 @@
 {"t": "ataraxis-ai", "c": "Ataraxis AI"}
 {"t": "atg", "c": "ATG"}
 {"t": "athena-hq", "c": "AthenaHQ"}
+{"t": "athenaactuarial", "c": "Athena Actuarial Consulting"}
 {"t": "atira", "c": "Atira"}
 {"t": "atlan", "c": "Atlan"}
 {"t": "atlas", "c": "Atlas"}
@@ -387,6 +404,7 @@
 {"t": "backflip", "c": "Backflip"}
 {"t": "backflip.ai", "c": "Backflip AI"}
 {"t": "backmarket", "c": "Back Market"}
+{"t": "badrobotgames", "c": "Bad Robot Games"}
 {"t": "bagsfm", "c": "Bags"}
 {"t": "balorgames", "c": "Balor Games"}
 {"t": "bankjoy", "c": "Bankjoy"}
@@ -411,6 +429,7 @@
 {"t": "beach-bum", "c": "Beach Bum"}
 {"t": "beaconai", "c": "Beacon AI"}
 {"t": "beaconholdings", "c": "Beacon Holdings"}
+{"t": "beacons", "c": "Beacons"}
 {"t": "beaker", "c": "Beaker Pharmacy"}
 {"t": "beam-up", "c": "Beam"}
 {"t": "beamery", "c": "Beamery"}
@@ -480,10 +499,12 @@
 {"t": "Blockworks", "c": "Blockworks"}
 {"t": "blooming-health", "c": "Blooming Health"}
 {"t": "Blossom-Health", "c": "Blossom Health"}
+{"t": "bloxd", "c": "Bloxd"}
 {"t": "blp-digital", "c": "BLP Digital"}
 {"t": "blue-energy", "c": "Blue Energy"}
 {"t": "Blue-Raincoat-Music", "c": "Blue Raincoat Music"}
 {"t": "blueberrypediatrics", "c": "Blueberry Pediatrics"}
+{"t": "bluedolphin", "c": "BlueDolphin B.V."}
 {"t": "bluedot", "c": "BlueDot Impact"}
 {"t": "bluenote", "c": "Bluenote"}
 {"t": "bluerocksecurity", "c": "BlueRock Security, Inc."}
@@ -491,6 +512,7 @@
 {"t": "boam", "c": "Boam AI"}
 {"t": "bobyard", "c": "Bobyard"}
 {"t": "bodysoul", "c": "Body And Soul Studios"}
+{"t": "bold", "c": "Bold.org"}
 {"t": "boldgames", "c": "Bold Games"}
 {"t": "bolna", "c": "Bolna AI"}
 {"t": "bolt-farm", "c": "Bolt Farm Treehouse"}
@@ -520,6 +542,7 @@
 {"t": "bratte", "c": "Bratte"}
 {"t": "bravehealth", "c": "Brave Health"}
 {"t": "breadcrumb", "c": "Breadcrumb"}
+{"t": "breadwinner", "c": "Breadwinner"}
 {"t": "breaker", "c": "Breaker Industries"}
 {"t": "breakmark", "c": "Breakmark"}
 {"t": "bree", "c": "Bree"}
@@ -568,6 +591,7 @@
 {"t": "C1", "c": "C1"}
 {"t": "cadregs", "c": "CADRE GOVERNMENT SOLUTIONS"}
 {"t": "calder", "c": "Calder"}
+{"t": "calibrax", "c": "Calibrax AI"}
 {"t": "callosum", "c": "Callosum"}
 {"t": "camber", "c": "Camber"}
 {"t": "cambio", "c": "Cambio AI Inc."}
@@ -592,6 +616,7 @@
 {"t": "capsule", "c": "Capsule"}
 {"t": "capy", "c": "Capy"}
 {"t": "cara-ai", "c": "Cara AI"}
+{"t": "carbon-robotics", "c": "Carbon Robotics"}
 {"t": "carbonx", "c": "CarbonX"}
 {"t": "cardboard", "c": "Cardboard"}
 {"t": "cardflight", "c": "SwipeSimple"}
@@ -602,6 +627,7 @@
 {"t": "caremessage", "c": "CareMessage"}
 {"t": "careway", "c": "Careway"}
 {"t": "cargado", "c": "Cargado"}
+{"t": "cargo-one", "c": "cargo.one"}
 {"t": "carian", "c": "CARIAN"}
 {"t": "caribou", "c": "Caribou"}
 {"t": "carnot-ai", "c": "Jinba"}
@@ -611,6 +637,7 @@
 {"t": "casa", "c": "Casa"}
 {"t": "casca", "c": "Casca"}
 {"t": "casco", "c": "Casco"}
+{"t": "casdin-capital", "c": "Casdin Capital"}
 {"t": "casium", "c": "Casium"}
 {"t": "casperstudios", "c": "Casper Studios"}
 {"t": "castle", "c": "Castle"}
@@ -619,16 +646,19 @@
 {"t": "catchafire", "c": "Catchafire"}
 {"t": "category-labs", "c": "Category Labs"}
 {"t": "catena", "c": "Catena"}
+{"t": "catio", "c": "Catio"}
 {"t": "causal", "c": "Causal Labs"}
 {"t": "causaly", "c": "Causaly"}
 {"t": "causaprima", "c": "Causa Prima"}
 {"t": "cbai", "c": "Cambridge Boston Alignment Initiative"}
 {"t": "cchn", "c": "Carolina Complete Health Network"}
+{"t": "ccs-fundraising", "c": "CCS Fundraising"}
 {"t": "Cedar", "c": "Cedar"}
 {"t": "ceezer", "c": "CEEZER"}
 {"t": "ceilix", "c": "CeiliX Technology GmbH"}
 {"t": "cello", "c": "Cello"}
 {"t": "cellular-intelligence", "c": "Cellular Intelligence"}
+{"t": "cenosco", "c": "Cenosco"}
 {"t": "centari", "c": "Centari"}
 {"t": "centerfield", "c": "Centerfield"}
 {"t": "centivo", "c": "Centivo"}
@@ -649,6 +679,7 @@
 {"t": "chakra-labs", "c": "Chakra Labs"}
 {"t": "chalice", "c": "Chalice Custom Algorithms"}
 {"t": "chalk", "c": "Chalk"}
+{"t": "chalkboard", "c": "Chalkboard"}
 {"t": "chambercardio", "c": "Chamber Cardio"}
 {"t": "chamelio", "c": "Chamelio"}
 {"t": "change", "c": "Change.org"}
@@ -699,15 +730,18 @@
 {"t": "clasp", "c": "Clasp"}
 {"t": "clasp-group", "c": "Clasp"}
 {"t": "ClassDojo", "c": "ClassDojo"}
+{"t": "classpass", "c": "ClassPass"}
 {"t": "claylabs", "c": "Clay Labs"}
 {"t": "clearbank", "c": "ClearBank"}
 {"t": "clearco", "c": "Clearco"}
+{"t": "clearly-ai", "c": "Clearly AI, Inc."}
 {"t": "clearvector", "c": "ClearVector"}
 {"t": "clera", "c": "Clera"}
 {"t": "clerk", "c": "Clerk"}
 {"t": "clickhouse", "c": "ClickHouse"}
 {"t": "clickup", "c": "ClickUp"}
 {"t": "climate-finance-solutions", "c": "Climate Finance Solutions"}
+{"t": "climatiq", "c": "Climatiq"}
 {"t": "climb-ai", "c": "Climb AI"}
 {"t": "ClinicallyAI", "c": "Clinically AI"}
 {"t": "clipboard", "c": "Clipboard"}
@@ -721,6 +755,7 @@
 {"t": "cluely", "c": "Cluely"}
 {"t": "clueso", "c": "Clueso"}
 {"t": "cmr.london", "c": "Cooper Moss Rutland"}
+{"t": "coactive", "c": "Coactive AI"}
 {"t": "coalesce", "c": "Coalesce"}
 {"t": "coastal", "c": "Coastal Community Bank"}
 {"t": "cobot", "c": "Collaborative Robotics"}
@@ -739,6 +774,7 @@
 {"t": "cogent-security", "c": "Cogent Security"}
 {"t": "cognita-imaging", "c": "Cognita Imaging"}
 {"t": "cognition", "c": "Cognition"}
+{"t": "cohen-immigration-law", "c": "Cohen Immigration Law"}
 {"t": "cohere", "c": "Cohere"}
 {"t": "Coinflow", "c": "Coinflow"}
 {"t": "cointracker", "c": "CoinTracker"}
@@ -751,6 +787,7 @@
 {"t": "comfy-org", "c": "Comfy Org"}
 {"t": "comind", "c": "CoMind"}
 {"t": "comity", "c": "Comity"}
+{"t": "common-fund", "c": "Common Fund for Commodities"}
 {"t": "Commons", "c": "Commons"}
 {"t": "commonware", "c": "Commonware"}
 {"t": "community-preservation-corporation", "c": "Community Preservation Corporation"}
@@ -766,9 +803,11 @@
 {"t": "compound", "c": "Compound Planning"}
 {"t": "compound-eye", "c": "Compound Eye"}
 {"t": "compoundcontentstudio", "c": "Compound Content Studio"}
+{"t": "compresr", "c": "Compresr"}
 {"t": "compscience", "c": "CompScience"}
 {"t": "Compyl", "c": "Compyl"}
 {"t": "comstruct", "c": "comstruct ICT"}
+{"t": "comun", "c": "Común"}
 {"t": "Conception", "c": "Conception"}
 {"t": "concourse", "c": "Concourse"}
 {"t": "concoursetech", "c": "Concourse"}
@@ -784,6 +823,7 @@
 {"t": "connectly", "c": "Connectly"}
 {"t": "conquest", "c": "Conquest"}
 {"t": "consensys", "c": "Consensys"}
+{"t": "constella.care", "c": "Constella Care"}
 {"t": "constellation", "c": "Constellation"}
 {"t": "constellationspace", "c": "Constellation Space"}
 {"t": "constructor", "c": "Constructor"}
@@ -797,6 +837,7 @@
 {"t": "convex-dev", "c": "Convex"}
 {"t": "convey", "c": "Convey"}
 {"t": "cooper-ai", "c": "Cooper AI"}
+{"t": "coperniq", "c": "Coperniq Inc."}
 {"t": "copilot-money", "c": "Copilot Money"}
 {"t": "coralai", "c": "Coral"}
 {"t": "coram-ai", "c": "Coram AI"}
@@ -809,6 +850,7 @@
 {"t": "cosmic-robotics", "c": "Cosmic Robotics"}
 {"t": "costanoavc", "c": "Costanoa Ventures"}
 {"t": "cosuno", "c": "Cosuno"}
+{"t": "cotarobotics", "c": "Cota Robotics AB"}
 {"t": "council-capital", "c": "Council Capital"}
 {"t": "counsel", "c": "Counsel Health"}
 {"t": "coursecareers", "c": "CourseCareers"}
@@ -826,6 +868,7 @@
 {"t": "creditgenie", "c": "Credit Genie"}
 {"t": "credo.ai", "c": "Credo AI"}
 {"t": "creem", "c": "Creem"}
+{"t": "crewcarbon", "c": "CREW Carbon"}
 {"t": "crisp", "c": "Crisp"}
 {"t": "crispgrowth", "c": "Crisp"}
 {"t": "critical-energy", "c": "Critical Energy"}
@@ -834,12 +877,16 @@
 {"t": "crosby", "c": "Crosby"}
 {"t": "crossjoin-solutions", "c": "Crossjoin Solutions"}
 {"t": "Crusoe", "c": "Crusoe"}
+{"t": "crux", "c": "Crux AI"}
 {"t": "cruxclimate", "c": "Crux"}
+{"t": "cryptio", "c": "Cryptio"}
 {"t": "ctgt", "c": "CTGT"}
+{"t": "cubby-beds", "c": "Cubby Beds"}
 {"t": "CUBE", "c": "Cube"}
 {"t": "cubesoftware", "c": "Cube"}
 {"t": "cubic3", "c": "Cubic³"}
 {"t": "cuesta-partners", "c": "Cuesta Partners"}
+{"t": "culturello", "c": "Culturello Inc"}
 {"t": "current-advisors", "c": "Current"}
 {"t": "currentsurgical", "c": "Current Surgical Inc."}
 {"t": "curri", "c": "Curri"}
@@ -852,7 +899,9 @@
 {"t": "cyberhaven", "c": "Cyberhaven"}
 {"t": "cybernut", "c": "CyberNut"}
 {"t": "cyberstaff", "c": "Cyberstaff"}
+{"t": "cydea", "c": "Cydea"}
 {"t": "cylake-inc", "c": "Cylake"}
+{"t": "cynlr", "c": "CynLr"}
 {"t": "cytix", "c": "Cytix"}
 {"t": "cytora.com", "c": "Cytora"}
 {"t": "cyvl", "c": "Cyvl"}
@@ -872,6 +921,8 @@
 {"t": "dataguard", "c": "DataGuard"}
 {"t": "datalab", "c": "Datalab"}
 {"t": "Dataleap", "c": "Dataleap"}
+{"t": "datalogics", "c": "Datalogics, Inc."}
+{"t": "dataplor", "c": "Dataplor"}
 {"t": "dataro", "c": "Dataro, Inc"}
 {"t": "datasnipper", "c": "DataSnipper"}
 {"t": "datatonic", "c": "Datatonic"}
@@ -879,8 +930,10 @@
 {"t": "DatologyAI", "c": "DatologyAI"}
 {"t": "dave", "c": "Dave"}
 {"t": "david-ai", "c": "David AI"}
+{"t": "davidenergy", "c": "David Energy"}
 {"t": "davischicago", "c": "Davis School Chicago"}
 {"t": "davistechnologymanagement", "c": "Davis Technology Management"}
+{"t": "day9", "c": "Day[9]'s Game Studio"}
 {"t": "daydream", "c": "DayDream"}
 {"t": "dcblox", "c": "DC BLOX"}
 {"t": "ddn", "c": "DDN"}
@@ -904,6 +957,8 @@
 {"t": "deepslate", "c": "Deepslate"}
 {"t": "deeter-analytics", "c": "Deeter Analytics"}
 {"t": "defenseunicorns", "c": "Defense Unicorns"}
+{"t": "definefinancial", "c": "Define Financial"}
+{"t": "definelycareers", "c": "Definely"}
 {"t": "defy-security", "c": "Defy Security"}
 {"t": "DehazeLabs", "c": "DehazeLabs"}
 {"t": "delfa", "c": "Delfa AI"}
@@ -914,6 +969,7 @@
 {"t": "delos-data", "c": "Delos Data Inc"}
 {"t": "delphi", "c": "Delphi"}
 {"t": "Delphina", "c": "Delphina"}
+{"t": "delphos-labs", "c": "Delphos Labs"}
 {"t": "demandbase", "c": "Demandbase"}
 {"t": "denari", "c": "Denari"}
 {"t": "dentology", "c": "Dentology"}
@@ -935,6 +991,7 @@
 {"t": "dialogueai", "c": "Dialogue AI"}
 {"t": "didero", "c": "Didero"}
 {"t": "differential.bio", "c": "Differential Bio GmbH"}
+{"t": "diffit", "c": "Diffit"}
 {"t": "DiligenceSquared", "c": "DiligenceSquared"}
 {"t": "dimensional", "c": "Dimensional"}
 {"t": "Diode", "c": "Diode"}
@@ -950,6 +1007,7 @@
 {"t": "Distyl", "c": "Distyl AI"}
 {"t": "ditto", "c": "Ditto"}
 {"t": "dittoai", "c": "Ditto"}
+{"t": "diversified-botanics", "c": "Diversified Botanics"}
 {"t": "DivineResearch", "c": "Divine Research"}
 {"t": "dlc-inc", "c": "DLC"}
 {"t": "docebo", "c": "Docebo"}
@@ -1001,6 +1059,7 @@
 {"t": "e-source", "c": "E Source"}
 {"t": "e2b", "c": "E2B"}
 {"t": "eagle", "c": "Eagle"}
+{"t": "earlybirdvc", "c": "Earlybird Venture Capital"}
 {"t": "earth", "c": "Earth"}
 {"t": "earthforce", "c": "Earth Force Technologies"}
 {"t": "eastwoodcleef", "c": "Eastwood & Cleef"}
@@ -1010,6 +1069,8 @@
 {"t": "echelon", "c": "Echelon"}
 {"t": "echo.ai", "c": "Echo"}
 {"t": "echomark", "c": "EchoMark"}
+{"t": "ecosia.org", "c": "Ecosia"}
+{"t": "edge-node-ventures", "c": "Edge and Node Ventures Inc"}
 {"t": "edgetier.com", "c": "EdgeTier"}
 {"t": "edia", "c": "Edia"}
 {"t": "ediphi", "c": "Ediphi"}
@@ -1021,7 +1082,9 @@
 {"t": "educationsuperhighway", "c": "EducationSuperHighway"}
 {"t": "edvisorly", "c": "EdVisorly"}
 {"t": "edwin", "c": "Edwin"}
+{"t": "effective-ai", "c": "Effective AI"}
 {"t": "egym", "c": "EGYM"}
+{"t": "eh-energy", "c": "EH Energy"}
 {"t": "eigen-labs", "c": "Eigen Labs"}
 {"t": "eightsleep", "c": "Eight Sleep"}
 {"t": "eisen", "c": "Eisen"}
@@ -1106,6 +1169,7 @@
 {"t": "everai", "c": "EverAI"}
 {"t": "everfield", "c": "Everfield"}
 {"t": "EverOps", "c": "EverOps"}
+{"t": "everself", "c": "Everself"}
 {"t": "everstar", "c": "Everstar"}
 {"t": "evertune", "c": "Evertune"}
 {"t": "Evervault", "c": "Evervault"}
@@ -1136,6 +1200,7 @@
 {"t": "factor-eleven", "c": "Factor Eleven"}
 {"t": "factory", "c": "Factory"}
 {"t": "faculty", "c": "Faculty"}
+{"t": "fairground", "c": "Fairground"}
 {"t": "fal-ai", "c": "fal"}
 {"t": "falconer", "c": "Falconer"}
 {"t": "fama-technologies-inc", "c": "Fama Technologies"}
@@ -1155,6 +1220,7 @@
 {"t": "feathery", "c": "Feathery"}
 {"t": "feathr", "c": "Feathr"}
 {"t": "feedbackfruits", "c": "FeedbackFruits"}
+{"t": "felicity", "c": "Felicity"}
 {"t": "felix", "c": "Felix"}
 {"t": "fellowai", "c": "Fellow"}
 {"t": "fence-finance", "c": "FENCE TECHNOLOGY INC"}
@@ -1166,6 +1232,7 @@
 {"t": "fetch-pet-health", "c": "Fetch Pet"}
 {"t": "ffg", "c": "Full Funnel Growth"}
 {"t": "fidamy", "c": "Fidamy"}
+{"t": "fiddler-ai", "c": "Fiddler AI"}
 {"t": "Fiducial", "c": "Fiducial"}
 {"t": "fieldguide", "c": "Fieldguide"}
 {"t": "fieldmaterials", "c": "Field Materials"}
@@ -1176,8 +1243,10 @@
 {"t": "finagra", "c": "FinAgra"}
 {"t": "financewithin", "c": "FinanceWithin"}
 {"t": "finary", "c": "Finary"}
+{"t": "fincentify", "c": "Fincentify"}
 {"t": "finch", "c": "Finch Care"}
 {"t": "finch-legal", "c": "Finch"}
+{"t": "findanomaly", "c": "Anomaly"}
 {"t": "findarbor", "c": "Arbor"}
 {"t": "finmid.com", "c": "finmid"}
 {"t": "finni-health", "c": "Finni Health"}
@@ -1187,10 +1256,12 @@
 {"t": "finvari", "c": "Finvari"}
 {"t": "fira-health", "c": "Adaptive Home Health"}
 {"t": "firecrawl", "c": "Firecrawl"}
+{"t": "firewallaction", "c": "Firewall"}
 {"t": "fireworks", "c": "Fireworks AI"}
 {"t": "first-resonance", "c": "First Resonance"}
 {"t": "firsthand", "c": "Firsthand"}
 {"t": "firstprinciples", "c": "FirstPrinciples"}
+{"t": "firstround", "c": "First Round"}
 {"t": "firststreet", "c": "First Street"}
 {"t": "firstwork", "c": "Firstwork"}
 {"t": "fitt", "c": "Fitt Talent Partners"}
@@ -1199,7 +1270,9 @@
 {"t": "flagright.com", "c": "Flagright"}
 {"t": "flagstone", "c": "Flagstone"}
 {"t": "flai", "c": "Flai"}
+{"t": "flashbots.net", "c": "Flashbots"}
 {"t": "flashpoint.io", "c": "Flashpoint"}
+{"t": "flawless", "c": "Flawless"}
 {"t": "fleek", "c": "Fleek"}
 {"t": "Fleetcraft", "c": "Fleetcraft"}
 {"t": "fleetpulse", "c": "FleetPulse"}
@@ -1226,6 +1299,7 @@
 {"t": "FlutterFlow", "c": "FlutterFlow"}
 {"t": "flux", "c": "Flux"}
 {"t": "fnatic", "c": "Fnatic"}
+{"t": "fnfm", "c": "First Nations Financial Markets"}
 {"t": "focal", "c": "Focal"}
 {"t": "focus", "c": "Focus"}
 {"t": "focused", "c": "Focused Energy"}
@@ -1264,6 +1338,7 @@
 {"t": "foundry-robotics", "c": "Foundry Robotics"}
 {"t": "Fourier", "c": "Fourier"}
 {"t": "fourth-power", "c": "Fourth Power"}
+{"t": "fourtwothree", "c": "FourTwoThree"}
 {"t": "foxelligroup", "c": "Foxelli Group"}
 {"t": "foxglove", "c": "Foxglove"}
 {"t": "fpl", "c": "First Person Labs PBC"}
@@ -1273,12 +1348,14 @@
 {"t": "freed", "c": "Freed"}
 {"t": "freehand", "c": "Freehand"}
 {"t": "freetrade", "c": "Freetrade"}
+{"t": "freewill", "c": "FreeWill"}
 {"t": "freshpaint", "c": "Freshpaint"}
 {"t": "friendliai", "c": "FriendliAI"}
 {"t": "frontcareers", "c": "Front"}
 {"t": "frontier-health", "c": "Frontier Health"}
 {"t": "frontify", "c": "Frontify"}
 {"t": "FronzaFrancis", "c": "Fronza and Francis LLC"}
+{"t": "fruitist", "c": "Fruitist"}
 {"t": "fs-studio", "c": "FS Studio"}
 {"t": "FSH", "c": "FSH Technologies"}
 {"t": "ftmo", "c": "FTMO"}
@@ -1302,6 +1379,7 @@
 {"t": "futurefitai", "c": "FutureFit AI"}
 {"t": "futureworks", "c": "Future Works"}
 {"t": "fwd-people", "c": "FWD People"}
+{"t": "fyxer", "c": "Fyxer AI Limited"}
 {"t": "G2", "c": "G2"}
 {"t": "g2i", "c": "G2i Inc."}
 {"t": "gainsight", "c": "Gainsight"}
@@ -1345,6 +1423,7 @@
 {"t": "getground", "c": "GetGround"}
 {"t": "getscope", "c": "Scope AI"}
 {"t": "getsquire", "c": "SQUIRE"}
+{"t": "getyourguide", "c": "GetYourGuide"}
 {"t": "ghost", "c": "Ghost"}
 {"t": "GigaML", "c": "Giga"}
 {"t": "gigaton", "c": "Gigaton"}
@@ -1371,6 +1450,7 @@
 {"t": "goaly", "c": "Goaly"}
 {"t": "goanagram", "c": "Anagram"}
 {"t": "going", "c": "Going"}
+{"t": "goldsky", "c": "Goldsky"}
 {"t": "golinks", "c": "GoLinks"}
 {"t": "gooddata", "c": "GoodData"}
 {"t": "goodie-ai", "c": "Goodie AI"}
@@ -1413,6 +1493,7 @@
 {"t": "greenboard", "c": "Greenboard"}
 {"t": "greenlight-workforce-solutions", "c": "GreenLight Workforce Solutions Inc"}
 {"t": "greenlitecareers", "c": "GreenLite"}
+{"t": "grepr", "c": "Grepr"}
 {"t": "greptile", "c": "Greptile"}
 {"t": "gridcare", "c": "GridCARE"}
 {"t": "gridunity", "c": "GridUnity"}
@@ -1423,12 +1504,15 @@
 {"t": "grotto", "c": "Grotto AI"}
 {"t": "grounded", "c": "Grounded RV"}
 {"t": "groundnews", "c": "Ground News"}
+{"t": "groundtruthlabs", "c": "Ground Truth Labs"}
 {"t": "grow-inc", "c": "GROW Inc."}
 {"t": "grow-therapy", "c": "Grow Therapy"}
 {"t": "growfig", "c": "Fig AI"}
 {"t": "growthprotocol", "c": "Growth Protocol"}
 {"t": "grubel", "c": "Grubel"}
+{"t": "gruntwork", "c": "Gruntwork, Inc."}
 {"t": "grvt", "c": "GRVT"}
+{"t": "gt-bio", "c": "GT Bio"}
 {"t": "gt-hq", "c": "GT"}
 {"t": "guidelabs.ai", "c": "Guide Labs"}
 {"t": "guild", "c": "Guild.ai"}
@@ -1440,6 +1524,7 @@
 {"t": "hackerone", "c": "HackerOne"}
 {"t": "hadrian-automation", "c": "Hadrian Automation"}
 {"t": "hall-cpa", "c": "Hall CPA PLLC"}
+{"t": "halliday", "c": "Halliday"}
 {"t": "halluminate", "c": "Halluminate"}
 {"t": "halobraid", "c": "HaloBraid"}
 {"t": "halter", "c": "Halter"}
@@ -1465,6 +1550,7 @@
 {"t": "harmony", "c": "Harmony"}
 {"t": "harperinsure", "c": "Harper"}
 {"t": "Harrison.ai", "c": "Harrison.ai"}
+{"t": "hartbeat", "c": "Hartbeat"}
 {"t": "harvey", "c": "Harvey"}
 {"t": "hashgraph", "c": "Hashgraph"}
 {"t": "Hatch", "c": "Hatch"}
@@ -1476,6 +1562,7 @@
 {"t": "hawkeyeinnovations", "c": "Hawk-Eye Innovations"}
 {"t": "haydenai", "c": "Hayden AI"}
 {"t": "haystacknews", "c": "Haystack News"}
+{"t": "hazel", "c": "Hazel"}
 {"t": "hcompany", "c": "H"}
 {"t": "Headstart", "c": "Headstart"}
 {"t": "headway", "c": "Headway"}
@@ -1490,6 +1577,7 @@
 {"t": "hebbia-ai", "c": "Hebbia"}
 {"t": "hedge", "c": "Hedge Specialty"}
 {"t": "hedra", "c": "Hedra"}
+{"t": "hedral", "c": "Hedral Inc"}
 {"t": "heidihealth.com.au", "c": "Heidi"}
 {"t": "heirloomcarbon", "c": "Heirloom"}
 {"t": "helicon", "c": "Helicon"}
@@ -1505,6 +1593,7 @@
 {"t": "helmguard", "c": "HelmGuard Technologies, Inc."}
 {"t": "helogen", "c": "Helogen"}
 {"t": "helpscout", "c": "Help Scout"}
+{"t": "hen-technologies", "c": "HEN Technologies"}
 {"t": "hercules", "c": "Hercules"}
 {"t": "heritage-holding", "c": "Heritage Holding"}
 {"t": "heron-power", "c": "Heron Power"}
@@ -1523,6 +1612,7 @@
 {"t": "hike-medical", "c": "Hike Medical"}
 {"t": "hims-and-hers", "c": "Hims & Hers"}
 {"t": "hinge-health", "c": "Hinge Health"}
+{"t": "hinoki", "c": "Hinoki Security"}
 {"t": "hipeople-official", "c": "HiPeople"}
 {"t": "hipp", "c": "Hipp"}
 {"t": "hirehangar", "c": "Hire Hangar"}
@@ -1542,6 +1632,7 @@
 {"t": "holonomy", "c": "Holonomy"}
 {"t": "holywater", "c": "HOLYWATER Tech"}
 {"t": "homebase", "c": "Homebase"}
+{"t": "homebot", "c": "Homebot"}
 {"t": "Homebound", "c": "Homebound"}
 {"t": "homera-health", "c": "Homera Health"}
 {"t": "homevision", "c": "HomeVision"}
@@ -1555,6 +1646,7 @@
 {"t": "horizon3ai", "c": "Horizon3.ai"}
 {"t": "hostinger", "c": "Hostinger"}
 {"t": "hotplate", "c": "Hotplate"}
+{"t": "hotspexmedia", "c": "Hotspex Media"}
 {"t": "hoxhunt", "c": "Hoxhunt"}
 {"t": "hoyoverse", "c": "HoYoverse"}
 {"t": "HRS", "c": "HRS"}
@@ -1584,6 +1676,7 @@
 {"t": "hyperhug", "c": "HyperHug"}
 {"t": "hyperscale", "c": "Hyperscale"}
 {"t": "Hyperscience", "c": "Hyperscience"}
+{"t": "hypha", "c": "Hypha AI, Inc."}
 {"t": "hyphenate", "c": "Hyphenate"}
 {"t": "i3d", "c": "i3D.net"}
 {"t": "iambic-therapeutics", "c": "Iambic Therapeutics"}
@@ -1627,6 +1720,7 @@
 {"t": "infinite", "c": "Infinite"}
 {"t": "infinite-machine", "c": "Infinite Machine"}
 {"t": "infinitefield", "c": "Field Technologies FZCO"}
+{"t": "infinitform", "c": "InfinitForm"}
 {"t": "infinitus", "c": "Infinitus"}
 {"t": "infinity-constellation", "c": "Infinity"}
 {"t": "infisical", "c": "Infisical"}
@@ -1634,6 +1728,7 @@
 {"t": "inflection-medicine", "c": "Inflection Medicine"}
 {"t": "inflectionio", "c": "Inflection.io"}
 {"t": "influxdata", "c": "InfluxData"}
+{"t": "infracost", "c": "Infracost"}
 {"t": "inherent", "c": "Inherent"}
 {"t": "injective", "c": "Injective"}
 {"t": "injective-labs", "c": "Injective Labs"}
@@ -1650,6 +1745,7 @@
 {"t": "instil", "c": "Instil Software Ltd"}
 {"t": "instructure", "c": "Instructure"}
 {"t": "intangible.ai", "c": "Intangible Technology Inc."}
+{"t": "integral-de", "c": "Integral Group"}
 {"t": "integratedhealth", "c": "Tideline RCM"}
 {"t": "intelligence", "c": "Intelligence"}
 {"t": "Intelligence-Security-Laboratories", "c": "Intelligence Security Laboratories"}
@@ -1672,6 +1768,8 @@
 {"t": "ironcladhq", "c": "Ironclad"}
 {"t": "Irregular", "c": "Irregular"}
 {"t": "isaacoperations", "c": "Isaac Operations"}
+{"t": "isara", "c": "Isara Laboratories"}
+{"t": "isembard", "c": "Isembard"}
 {"t": "isometric", "c": "Isometric"}
 {"t": "ispeedtolead", "c": "iSpeedToLead"}
 {"t": "iterable", "c": "Iterable"}
@@ -1682,6 +1780,7 @@
 {"t": "jack-jill-external-ats", "c": "Jack & Jill"}
 {"t": "jameda", "c": "Jameda"}
 {"t": "jampack-ai", "c": "Jampack AI"}
+{"t": "jamssoftware", "c": "JAMS Software"}
 {"t": "jane", "c": "Jane"}
 {"t": "janea-systems", "c": "Janea Systems"}
 {"t": "janitor-ai", "c": "janitorAI"}
@@ -1701,6 +1800,7 @@
 {"t": "join9am", "c": "9amHealth"}
 {"t": "joinbetter", "c": "Better Health"}
 {"t": "joinpogo", "c": "Pogo"}
+{"t": "joinsherpa", "c": "sherpa°"}
 {"t": "joko", "c": "Joko"}
 {"t": "joor", "c": "JOOR"}
 {"t": "jordandigitalmarketing", "c": "Jordan Digital Marketing"}
@@ -1741,6 +1841,7 @@
 {"t": "kelluu", "c": "Kelluu"}
 {"t": "keplar", "c": "Keplar"}
 {"t": "kepler-ai", "c": "Kepler"}
+{"t": "keragon", "c": "Keragon"}
 {"t": "kernel", "c": "Kernel"}
 {"t": "kestra", "c": "Kestra"}
 {"t": "kevins-natural-foods", "c": "Kevin's Natural Foods"}
@@ -1751,6 +1852,7 @@
 {"t": "kiddom", "c": "Kiddom"}
 {"t": "kiefer", "c": "Kiefer"}
 {"t": "kijimea", "c": "Kijimea"}
+{"t": "kiln.fi", "c": "Kiln"}
 {"t": "kiloforge", "c": "Kiloforge"}
 {"t": "kimarutalent", "c": "KIMARU Talent"}
 {"t": "kin", "c": "Kin Insurance"}
@@ -1808,10 +1910,12 @@
 {"t": "krea", "c": "Krea"}
 {"t": "krew", "c": "Krew"}
 {"t": "kubera-health", "c": "Kubera Health"}
+{"t": "kubermatic", "c": "Kubermatic GmbH"}
 {"t": "Kueski", "c": "Kueski"}
 {"t": "kunin", "c": "Kunin Technologies"}
 {"t": "kuro", "c": "Kuro Technology"}
 {"t": "Kustomer", "c": "Kustomer"}
+{"t": "kyanhealth", "c": "Kyan Health"}
 {"t": "kyra", "c": "Kyra"}
 {"t": "labhouse", "c": "LABHOUSE"}
 {"t": "ladder", "c": "Ladder"}
@@ -1819,11 +1923,13 @@
 {"t": "lambda", "c": "Lambda"}
 {"t": "Lance", "c": "Lance"}
 {"t": "lancedb", "c": "LanceDB"}
+{"t": "landit", "c": "Landit"}
 {"t": "langchain", "c": "LangChain"}
 {"t": "langdock", "c": "Langdock"}
 {"t": "lap", "c": "LAP Coffee"}
 {"t": "lapel", "c": "Lapel"}
 {"t": "lapitopa.com", "c": "LAPITOPA"}
+{"t": "lark", "c": "Lark Health"}
 {"t": "lassie", "c": "Lassie"}
 {"t": "latacora", "c": "Latacora"}
 {"t": "latamcent", "c": "LatamCent"}
@@ -1924,6 +2030,7 @@
 {"t": "logos-space", "c": "Logos Space"}
 {"t": "loki", "c": "Loki Robotics"}
 {"t": "long-lake", "c": "Long Lake"}
+{"t": "longview", "c": "Longview Philanthropy"}
 {"t": "loopio", "c": "Loopio"}
 {"t": "loora", "c": "Loora"}
 {"t": "loot-labs", "c": "Loot Labs"}
@@ -1956,6 +2063,7 @@
 {"t": "lunon", "c": "Lunon"}
 {"t": "lupapets", "c": "Lupa Pets"}
 {"t": "luxor", "c": "Luxor Technology"}
+{"t": "luxuriavacations", "c": "Luxuria Vacations"}
 {"t": "lyceum", "c": "Lyceum"}
 {"t": "lydian", "c": "Lydian"}
 {"t": "lyrebird-health", "c": "Lyrebird Health"}
@@ -2034,6 +2142,7 @@
 {"t": "mechanize", "c": "Mechanize"}
 {"t": "mecka.ai", "c": "Mecka"}
 {"t": "medely", "c": "Medely"}
+{"t": "media-mogul", "c": "Mogul & Co."}
 {"t": "medialicious", "c": "Medialicious"}
 {"t": "mediatech", "c": "Mediatech"}
 {"t": "MediCircle", "c": "MediCircle"}
@@ -2097,6 +2206,7 @@
 {"t": "Mintlify", "c": "Mintlify"}
 {"t": "MioDottore", "c": "MioDottore"}
 {"t": "miovision", "c": "Miovision"}
+{"t": "mirador", "c": "Mirador Labs Inc."}
 {"t": "mirage", "c": "Mirage"}
 {"t": "miramace", "c": "Mira Mace"}
 {"t": "mirelo", "c": "Mirelo AI"}
@@ -2105,6 +2215,7 @@
 {"t": "miro", "c": "Miro"}
 {"t": "mirror-physics", "c": "Mirror Physics"}
 {"t": "misen", "c": "Misen"}
+{"t": "misfitsandmachines", "c": "Misfits & Machines"}
 {"t": "mistral.ai", "c": "Mistral AI"}
 {"t": "miter", "c": "Miter"}
 {"t": "mithrl", "c": "Mithrl"}
@@ -2133,8 +2244,10 @@
 {"t": "monday.com", "c": "monday.com"}
 {"t": "mondoo", "c": "Mondoo"}
 {"t": "monei", "c": "MONEI"}
+{"t": "moneyhash", "c": "MoneyHash"}
 {"t": "monk", "c": "Monk"}
 {"t": "monogram", "c": "Monogram"}
+{"t": "monomerbio", "c": "Monomer Bio"}
 {"t": "montauk-capital", "c": "Montauk Capital"}
 {"t": "montecarlodata", "c": "Monte Carlo"}
 {"t": "monterra", "c": "Monterra"}
@@ -2155,6 +2268,8 @@
 {"t": "mount-thor", "c": "Mount Thor"}
 {"t": "moxfive", "c": "MOXFIVE"}
 {"t": "Moxie", "c": "Moxie"}
+{"t": "msquared", "c": "MSquared"}
+{"t": "mubi", "c": "MUBI"}
 {"t": "mubit", "c": "Mubit"}
 {"t": "mudflap", "c": "Mudflap"}
 {"t": "MUI", "c": "MUI"}
@@ -2183,6 +2298,8 @@
 {"t": "namespace", "c": "Namespace"}
 {"t": "Nango", "c": "Nango"}
 {"t": "nano-qt", "c": "Nanofiber Quantum Technologies"}
+{"t": "nanonets", "c": "Nanonets"}
+{"t": "nansen", "c": "Nansen.ai"}
 {"t": "nascent", "c": "Nascent"}
 {"t": "Nash", "c": "Nash"}
 {"t": "NationGraph", "c": "NationGraph"}
@@ -2194,18 +2311,21 @@
 {"t": "nebulock", "c": "Nebulock"}
 {"t": "nebuly", "c": "Nebuly"}
 {"t": "nectar-social", "c": "Nectar"}
+{"t": "nectir", "c": "Nectir, Inc."}
 {"t": "negotiate-ai", "c": "Aron"}
 {"t": "neighborly-software", "c": "Neighborly Software"}
 {"t": "neko-health", "c": "Neko Health"}
 {"t": "nelly", "c": "Nelly"}
 {"t": "nelo", "c": "Nelo"}
 {"t": "nen-creative", "c": "Nen Creative"}
+{"t": "neno", "c": "Neno Technology B.V."}
 {"t": "neo-tax", "c": "Neo.Tax"}
 {"t": "neocognition", "c": "NeoCognition"}
 {"t": "neofinancial", "c": "Neo Financial"}
 {"t": "neon", "c": "Neon"}
 {"t": "neon-health", "c": "Neon Health"}
 {"t": "neonredwood", "c": "Neon Redwood"}
+{"t": "neotaste", "c": "NeoTaste"}
 {"t": "nerdwallet", "c": "NerdWallet"}
 {"t": "nest-health", "c": "Nest Health"}
 {"t": "nestmed", "c": "Nestmed"}
@@ -2214,6 +2334,7 @@
 {"t": "netboxlabs", "c": "NetBox Labs"}
 {"t": "netgear", "c": "NETGEAR"}
 {"t": "nethermind", "c": "Nethermind"}
+{"t": "netholabs", "c": "Netholabs, Ltd."}
 {"t": "netic", "c": "Netic"}
 {"t": "netpreme", "c": "Netpreme"}
 {"t": "Netspend-Careers-Page", "c": "Netspend"}
@@ -2227,6 +2348,7 @@
 {"t": "neurons-lab.com", "c": "Neurons Lab"}
 {"t": "neurophos", "c": "Neurophos"}
 {"t": "neuroscale", "c": "Neuroscale AI"}
+{"t": "neuverge-tron", "c": "NeuVerge-Tron"}
 {"t": "nevis", "c": "Nevis"}
 {"t": "nevoya", "c": "Nevoya"}
 {"t": "New-Story", "c": "New Story"}
@@ -2295,6 +2417,8 @@
 {"t": "ntegrity", "c": "ntegrity"}
 {"t": "ntt-data-aivista", "c": "NTT DATA AIVista"}
 {"t": "nubank", "c": "Nubank"}
+{"t": "nuclearn", "c": "Nuclearn, Inc."}
+{"t": "nucleus", "c": "Nucleus Genomics, Inc."}
 {"t": "nudge", "c": "Nudge"}
 {"t": "numeral", "c": "Numeral"}
 {"t": "numeric", "c": "Numeric"}
@@ -2308,6 +2432,7 @@
 {"t": "oaknorth", "c": "OakNorth"}
 {"t": "oakslab", "c": "OAK'S LAB"}
 {"t": "oath", "c": "Oath"}
+{"t": "oberst", "c": "Oberst"}
 {"t": "OBRIO", "c": "OBRIO"}
 {"t": "observable-space", "c": "Observable Space"}
 {"t": "obsidiansystems", "c": "Obsidian Systems"}
@@ -2373,6 +2498,8 @@
 {"t": "opened", "c": "OpenEd"}
 {"t": "openevidence", "c": "OpenEvidence"}
 {"t": "opengov", "c": "OpenGov"}
+{"t": "openhands", "c": "OpenHands"}
+{"t": "openhomefoundation", "c": "Open Home Foundation"}
 {"t": "openloophealth", "c": "OpenLoop Health"}
 {"t": "openlooppartners", "c": "OpenLoop Health Partners"}
 {"t": "openly", "c": "Openly"}
@@ -2381,6 +2508,7 @@
 {"t": "openobserve-careers", "c": "OpenObserve"}
 {"t": "openrouter", "c": "OpenRouter"}
 {"t": "openstandard", "c": "Open Standard"}
+{"t": "opfoundation", "c": "Optimism Foundation"}
 {"t": "oplabs", "c": "OP Labs"}
 {"t": "OpsLevel", "c": "OpsLevel"}
 {"t": "opsmill", "c": "OpsMill"}
@@ -2402,6 +2530,7 @@
 {"t": "orderful", "c": "Orderful"}
 {"t": "originhq", "c": "Origin Technology"}
 {"t": "orionsleep", "c": "Orion Sleep"}
+{"t": "orita", "c": "Orita"}
 {"t": "ornn", "c": "Ornn"}
 {"t": "orpex", "c": "Orpex"}
 {"t": "ortet", "c": "Ortet"}
@@ -2419,6 +2548,7 @@
 {"t": "Outpostnow", "c": "Outpost Technologies"}
 {"t": "output", "c": "Output Labs"}
 {"t": "outputinc", "c": "Output Inc"}
+{"t": "outrival", "c": "Outrival"}
 {"t": "outro-health", "c": "Outro Health"}
 {"t": "outschool", "c": "Outschool"}
 {"t": "outset", "c": "Outset"}
@@ -2433,6 +2563,7 @@
 {"t": "oviva", "c": "Oviva"}
 {"t": "owkin", "c": "Owkin"}
 {"t": "owner", "c": "Owner.com"}
+{"t": "oxio", "c": "OXIO"}
 {"t": "oxman", "c": "OXMAN"}
 {"t": "oyster", "c": "Oyster"}
 {"t": "p2p.org", "c": "P2P.org"}
@@ -2445,6 +2576,7 @@
 {"t": "paireyewear", "c": "Pair Eyewear"}
 {"t": "palette-media", "c": "Palette Media"}
 {"t": "palladio", "c": "Palladio AI"}
+{"t": "pallon.com", "c": "Pallon"}
 {"t": "palmstreet", "c": "Palmstreet"}
 {"t": "palo-it", "c": "PALO IT"}
 {"t": "palup", "c": "Palup.ai"}
@@ -2461,9 +2593,11 @@
 {"t": "paradox", "c": "Paradox"}
 {"t": "parafin", "c": "Parafin"}
 {"t": "paraform", "c": "Paraform"}
+{"t": "paragon", "c": "Paragon"}
 {"t": "parakeet-health", "c": "Parakeet Health"}
 {"t": "parallel", "c": "Parallel Web Systems"}
 {"t": "parallel-bio", "c": "Parallel Bio"}
+{"t": "parallel-fluidics", "c": "Parallel Fluidics"}
 {"t": "parambil", "c": "Parambil"}
 {"t": "parameter", "c": "Parameter"}
 {"t": "parasail", "c": "Parasail"}
@@ -2478,6 +2612,7 @@
 {"t": "partyhat", "c": "Partyhat"}
 {"t": "passage", "c": "Passage"}
 {"t": "passagehealth", "c": "Passage Health"}
+{"t": "passes", "c": "Passes"}
 {"t": "passionfroot", "c": "Passionfroot"}
 {"t": "passport", "c": "Passport"}
 {"t": "patch.io", "c": "Patch"}
@@ -2486,7 +2621,9 @@
 {"t": "patlytics", "c": "Patlytics"}
 {"t": "patreon", "c": "Patreon"}
 {"t": "patrianna", "c": "Patrianna"}
+{"t": "pave-power", "c": "Pave Power"}
 {"t": "pavebank", "c": "Pave Bank"}
+{"t": "pawp", "c": "Pawp, Inc."}
 {"t": "pax-historia", "c": "Pax Historia"}
 {"t": "paxos", "c": "Paxos"}
 {"t": "paxoslabs", "c": "Paxos Labs"}
@@ -2496,6 +2633,7 @@
 {"t": "payrails", "c": "Payrails GmbH"}
 {"t": "Payscale", "c": "Payscale"}
 {"t": "payzen-inc", "c": "PayZen"}
+{"t": "pch-digital", "c": "PCH Digital LLC"}
 {"t": "PeakMetrics", "c": "PeakMetrics"}
 {"t": "Pear-VC", "c": "Pear VC"}
 {"t": "pearl", "c": "Pearl"}
@@ -2537,6 +2675,7 @@
 {"t": "phil", "c": "PHIL"}
 {"t": "philo", "c": "Philo"}
 {"t": "Phinitylabs", "c": "Phinity Labs"}
+{"t": "phira-ventures", "c": "Phira Ventures"}
 {"t": "phlair", "c": "Phlair"}
 {"t": "phoebe-work", "c": "Phoebe"}
 {"t": "phoenix", "c": "Phoenix"}
@@ -2544,6 +2683,7 @@
 {"t": "phonic", "c": "Phonic"}
 {"t": "photoroom", "c": "Photoroom"}
 {"t": "phrase", "c": "Phrase"}
+{"t": "phylax", "c": "Phylax Systems"}
 {"t": "phylo", "c": "Phylo"}
 {"t": "physicalintelligence", "c": "Physical Intelligence"}
 {"t": "pi-security", "c": "Pi Security"}
@@ -2569,6 +2709,7 @@
 {"t": "planhat", "c": "Planhat"}
 {"t": "planteria", "c": "Planteria Group"}
 {"t": "PlantingSpace", "c": "PlantingSpace"}
+{"t": "plasiv", "c": "Plasiv"}
 {"t": "plasma", "c": "Plasma"}
 {"t": "plasmidsaurus", "c": "Plasmidsaurus"}
 {"t": "platformed", "c": "Platformed"}
@@ -2578,11 +2719,13 @@
 {"t": "PlayerZero", "c": "PlayerZero"}
 {"t": "playground", "c": "Playground"}
 {"t": "Playlab", "c": "Playlab"}
+{"t": "playpowerlabs", "c": "Playpower Labs"}
 {"t": "playson", "c": "Playson"}
 {"t": "plenful", "c": "Plenful"}
 {"t": "plentific", "c": "Plentific"}
 {"t": "pleo", "c": "Pleo"}
 {"t": "pliant", "c": "Pliant"}
+{"t": "plinth", "c": "Plinth"}
 {"t": "plot", "c": "Plot Technologies, Inc."}
 {"t": "plot-pointe", "c": "PlotPointe"}
 {"t": "plotlineso", "c": "Plotline"}
@@ -2600,6 +2743,7 @@
 {"t": "poesis", "c": "Poesis"}
 {"t": "poetic", "c": "Poetic"}
 {"t": "poetiq", "c": "Poetiq"}
+{"t": "poggiolabs", "c": "Poggio Labs"}
 {"t": "point-one-navigation", "c": "Point One Navigation"}
 {"t": "pointfive", "c": "PointFive"}
 {"t": "PointOne", "c": "PointOne"}
@@ -2609,10 +2753,12 @@
 {"t": "polaroid", "c": "Polaroid"}
 {"t": "Polarsteps", "c": "Polarsteps"}
 {"t": "polene-paris", "c": "Polène Paris"}
+{"t": "politanalytics", "c": "PolitAnalytics"}
 {"t": "polygon-labs", "c": "Polygon Labs"}
 {"t": "polymarket", "c": "Polymarket"}
 {"t": "polymath", "c": "Polymath"}
 {"t": "polymr", "c": "polymr"}
+{"t": "polytomic", "c": "Polytomic"}
 {"t": "pomelo-care", "c": "Pomelo Care"}
 {"t": "poolside", "c": "Poolside"}
 {"t": "PopArabia", "c": "PopArabia"}
@@ -2629,7 +2775,9 @@
 {"t": "powerlattice", "c": "Powerlattice"}
 {"t": "powerline", "c": "Powerline"}
 {"t": "powertown", "c": "Powertown"}
+{"t": "powerverse", "c": "Powerverse"}
 {"t": "pplwise", "c": "pplwise"}
+{"t": "ppro", "c": "PPRO"}
 {"t": "praecipio", "c": "Praecipio Consulting"}
 {"t": "pragmatico", "c": "Pragmatico"}
 {"t": "pragmatike", "c": "Pragmatike"}
@@ -2637,6 +2785,7 @@
 {"t": "pramaana-labs", "c": "Pramaana Labs"}
 {"t": "pravah", "c": "Pravāh"}
 {"t": "praxipal", "c": "praxipal"}
+{"t": "praxiseins", "c": "PraxisEins"}
 {"t": "predikt", "c": "Predikt"}
 {"t": "prefect", "c": "Prefect"}
 {"t": "Preference-Model", "c": "Preference Model"}
@@ -2656,6 +2805,7 @@
 {"t": "probook", "c": "Probook"}
 {"t": "procurementsciences", "c": "Procurement Sciences AI"}
 {"t": "procurify", "c": "Procurify"}
+{"t": "prodigy-education", "c": "Prodigy Education"}
 {"t": "product-now", "c": "ProductNow"}
 {"t": "productgenius", "c": "ProductGenius"}
 {"t": "productwind", "c": "ProductWind"}
@@ -2675,6 +2825,7 @@
 {"t": "prophecygov", "c": "Prophecy Gov"}
 {"t": "prophet-security", "c": "Prophet Security"}
 {"t": "prophetic-technologies", "c": "Prophetic Technologies Inc"}
+{"t": "prorata", "c": "ProRata"}
 {"t": "prose", "c": "Prose"}
 {"t": "prosper-ai", "c": "Prosper AI"}
 {"t": "prospyr", "c": "Prospyr"}
@@ -2686,9 +2837,12 @@
 {"t": "protocol-cares", "c": "Protocol Behavioral Health"}
 {"t": "provable", "c": "Provable"}
 {"t": "provenirinc", "c": "Provenir"}
+{"t": "prowork.ai", "c": "Prowork"}
 {"t": "proxima", "c": "Proxima"}
 {"t": "proxima-fusion", "c": "Proxima Fusion"}
 {"t": "ProximaAI", "c": "Proxima"}
+{"t": "proximal", "c": "Proximal"}
+{"t": "prudentia-sciences", "c": "Prudentia Sciences"}
 {"t": "psi", "c": "Physical Superintelligence"}
 {"t": "publicinterestco", "c": "The Public Interest Company"}
 {"t": "publicit", "c": "Publicit"}
@@ -2701,6 +2855,7 @@
 {"t": "pytho-ai", "c": "Pytho AI"}
 {"t": "Pyyne", "c": "Pyyne"}
 {"t": "pzeroresearch", "c": "P-Zero Research"}
+{"t": "qawolf", "c": "QA Wolf"}
 {"t": "qdrant.tech", "c": "Qdrant"}
 {"t": "qed-ai", "c": "QED.ai"}
 {"t": "qlub", "c": "qlub"}
@@ -2712,10 +2867,13 @@
 {"t": "qualified-health-pbc", "c": "Qualified Health"}
 {"t": "qualitate", "c": "Qualitate"}
 {"t": "qualytics", "c": "Qualytics"}
+{"t": "quant-aq", "c": "QuantAQ"}
 {"t": "quanta", "c": "Quanta"}
 {"t": "quantcast", "c": "Quantcast"}
 {"t": "quantexa", "c": "Quantexa"}
 {"t": "quantum", "c": "Quantum"}
+{"t": "quantumdiamonds", "c": "QuantumDiamonds"}
+{"t": "quantumleap.education", "c": "Quantum Leap"}
 {"t": "quantware", "c": "QuantWare"}
 {"t": "quarks-tech", "c": "Quarks"}
 {"t": "quartermaster", "c": "Quartermaster"}
@@ -2723,6 +2881,7 @@
 {"t": "quicknode", "c": "Quicknode"}
 {"t": "quilter", "c": "Quilter"}
 {"t": "quindar", "c": "Quindar"}
+{"t": "quintess-ai", "c": "Quintess AI"}
 {"t": "quizlet-inc", "c": "Quizlet, Inc."}
 {"t": "qumulo", "c": "Qumulo"}
 {"t": "quo", "c": "Quo"}
@@ -2735,6 +2894,7 @@
 {"t": "radar", "c": "Radar"}
 {"t": "radiant", "c": "Radiant"}
 {"t": "radiant-industries", "c": "Radiant Industries"}
+{"t": "radiantgraph", "c": "RadiantGraph"}
 {"t": "radical-numerics", "c": "Radical Numerics"}
 {"t": "radixark", "c": "RadixArk"}
 {"t": "raiku", "c": "Raiku"}
@@ -2756,12 +2916,15 @@
 {"t": "rasa", "c": "Rasa"}
 {"t": "raspberry", "c": "Raspberry AI"}
 {"t": "ravenna", "c": "Ravenna"}
+{"t": "ravio", "c": "Ravio"}
+{"t": "raycast", "c": "Raycast"}
 {"t": "raylu-ai", "c": "Raylu"}
 {"t": "re-cap", "c": "re:cap"}
 {"t": "reach", "c": "Reach Security"}
 {"t": "reacher", "c": "Reacher"}
 {"t": "reactivemarkets", "c": "Reactive Markets"}
 {"t": "read-ai", "c": "Read AI"}
+{"t": "readme", "c": "ReadMe"}
 {"t": "ready", "c": "Ready"}
 {"t": "Reaktor", "c": "Reaktor"}
 {"t": "realitydefender", "c": "Reality Defender"}
@@ -2770,11 +2933,13 @@
 {"t": "rebar", "c": "Rebar"}
 {"t": "rebecca-school", "c": "Rebecca School"}
 {"t": "rebel-space-technologies", "c": "Rebel Space Technologies"}
+{"t": "reblade", "c": "Reblade"}
 {"t": "rebuy", "c": "Rebuy"}
 {"t": "rec", "c": "Rec Technologies"}
 {"t": "Recall", "c": "Recall"}
 {"t": "recharge", "c": "Recharge"}
 {"t": "recraft", "c": "Recraft"}
+{"t": "recurrency", "c": "Recurrency"}
 {"t": "recursive-superintelligence", "c": "Recursive Superintelligence, Inc."}
 {"t": "red-gate", "c": "Redgate"}
 {"t": "red-oak", "c": "Red Oak"}
@@ -2791,6 +2956,7 @@
 {"t": "refine", "c": "Refine"}
 {"t": "reflect-orbital", "c": "Reflect Orbital"}
 {"t": "reflectionai", "c": "Reflection AI"}
+{"t": "reflectionrobotics", "c": "Reflection Robotics"}
 {"t": "reflexai", "c": "ReflexAI"}
 {"t": "ReflexRobotics", "c": "Reflex Robotics"}
 {"t": "reflow", "c": "Reflow"}
@@ -2799,6 +2965,7 @@
 {"t": "regent", "c": "REGENT"}
 {"t": "reindeer-ai", "c": "Reindeer AI"}
 {"t": "reinforce-labs-inc", "c": "Reinforce Labs"}
+{"t": "rejigg", "c": "Rejigg"}
 {"t": "Reka", "c": "Reka"}
 {"t": "ReklameHealth", "c": "ReKlame Health"}
 {"t": "relace", "c": "Relace"}
@@ -2862,17 +3029,20 @@
 {"t": "rhoda-ai", "c": "Rhoda AI"}
 {"t": "Rhythms", "c": "Rhythms"}
 {"t": "Ridealso", "c": "ALSO"}
+{"t": "rightfoot", "c": "Rightfoot"}
 {"t": "rilla", "c": "Rilla"}
 {"t": "rillet", "c": "Rillet"}
 {"t": "rime", "c": "Rime"}
 {"t": "riplo", "c": "Riplo"}
 {"t": "RiseGuide", "c": "RiseGuide"}
+{"t": "risklabs", "c": "Risk Labs"}
 {"t": "river", "c": "River"}
 {"t": "River-Rock-Academy", "c": "River Rock Academy"}
 {"t": "rivermont-schools", "c": "Rivermont Schools"}
 {"t": "riveron", "c": "Riveron"}
 {"t": "rivertechnologies", "c": "River Technologies"}
 {"t": "rivet", "c": "Rivet Industries"}
+{"t": "rivia", "c": "Rivia"}
 {"t": "rivianvw.tech", "c": "Rivian and Volkswagen Group Technologies"}
 {"t": "rnrs.solutions", "c": "RNRS Solutions"}
 {"t": "Roadrunner", "c": "Roadrunner"}
@@ -2895,6 +3065,7 @@
 {"t": "Rosabella", "c": "Rosabella"}
 {"t": "rothys", "c": "Rothy's"}
 {"t": "routefusion", "c": "Routefusion"}
+{"t": "routereports", "c": "Route Reports"}
 {"t": "rowan", "c": "Rowan Digital Infrastructure"}
 {"t": "rowspace", "c": "Rowspace"}
 {"t": "Rox-Data-Corp", "c": "Rox"}
@@ -2902,6 +3073,7 @@
 {"t": "rubie", "c": "Rubie"}
 {"t": "ruby-labs", "c": "Ruby Labs"}
 {"t": "rula", "c": "Rula"}
+{"t": "runa", "c": "Runa"}
 {"t": "runbook", "c": "Runbook"}
 {"t": "Rundoo", "c": "Rundoo"}
 {"t": "runetech", "c": "Rune Technologies"}
@@ -2918,11 +3090,14 @@
 {"t": "rwx", "c": "RWX"}
 {"t": "rxvantage", "c": "RxVantage"}
 {"t": "ryvn", "c": "Ryvn"}
+{"t": "s2", "c": "Sigma Squared"}
 {"t": "sabi", "c": "Sabi"}
 {"t": "sable", "c": "Sable"}
 {"t": "safe", "c": "Safe Software"}
 {"t": "safelease", "c": "SafeLease"}
+{"t": "safety", "c": "Safety Cybersecurity"}
 {"t": "safetykit", "c": "SafetyKit"}
+{"t": "safi", "c": "Safi"}
 {"t": "Sage-Alliance-Schools", "c": "Sage Alliance"}
 {"t": "sagecare", "c": "Sage Care"}
 {"t": "sagelabs.ai", "c": "Sage AI Labs"}
@@ -2936,6 +3111,7 @@
 {"t": "salesape-ai", "c": "SalesAPE.ai"}
 {"t": "salesjack", "c": "SalesJack"}
 {"t": "SalesPatriot", "c": "SalesPatriot"}
+{"t": "salience-labs", "c": "Salience Labs"}
 {"t": "salient", "c": "Salient"}
 {"t": "salma-health", "c": "Salma Health"}
 {"t": "salmon-group", "c": "Salmon"}
@@ -2964,8 +3140,10 @@
 {"t": "sazabi", "c": "Sazabi"}
 {"t": "sbs-comms", "c": "SBS Comms"}
 {"t": "scalar", "c": "Scalar"}
+{"t": "scale-to-win-inc", "c": "Scale to Win, Inc"}
 {"t": "scaled-cognition", "c": "Scaled Cognition"}
 {"t": "scalemath", "c": "ScaleMath"}
+{"t": "scaler", "c": "Scaler"}
 {"t": "scalera", "c": "Scalera"}
 {"t": "scan-com", "c": "Scan.com"}
 {"t": "scape", "c": "Scape"}
@@ -2986,19 +3164,23 @@
 {"t": "sdsc", "c": "Surgical Data Science Collective"}
 {"t": "se3", "c": "SE3 Labs"}
 {"t": "sea12", "c": "Sea12 Technologies"}
+{"t": "sealed", "c": "Sealed"}
 {"t": "seamflow", "c": "Seamflow"}
 {"t": "searchable", "c": "Searchable"}
 {"t": "SearchApi", "c": "SearchApi"}
+{"t": "searchstax", "c": "SearchStax"}
 {"t": "seccl", "c": "Seccl"}
 {"t": "secfix", "c": "Secfix"}
 {"t": "Second-Front-Systems", "c": "Second Front Systems"}
 {"t": "second-nature", "c": "Second Nature"}
 {"t": "SecondDinner", "c": "Second Dinner"}
+{"t": "secondnaturecomputing", "c": "Second Nature Computing"}
 {"t": "securebio", "c": "SecureBio"}
 {"t": "secureframe", "c": "Secureframe"}
 {"t": "security-level-5", "c": "Security Level 5"}
 {"t": "seekeasy", "c": "Seekeasy"}
 {"t": "sei-labs", "c": "Sei Labs"}
+{"t": "seifoundation", "c": "Sei Development Foundation"}
 {"t": "seismic-change.com", "c": "Seismic"}
 {"t": "sekai", "c": "Sekai"}
 {"t": "sellfire", "c": "Sellfire"}
@@ -3011,6 +3193,7 @@
 {"t": "sensorfact", "c": "Sensorfact"}
 {"t": "sent", "c": "Sent"}
 {"t": "sentient", "c": "Sentient"}
+{"t": "sentient-foundation", "c": "Sentient Foundation"}
 {"t": "sentilink", "c": "SentiLink"}
 {"t": "sentra", "c": "Sentra"}
 {"t": "Sentradel", "c": "Sentradel"}
@@ -3039,6 +3222,7 @@
 {"t": "shapes", "c": "Shapes"}
 {"t": "shapr3d", "c": "Shapr3D"}
 {"t": "share", "c": "Share"}
+{"t": "Shasqi", "c": "Shasqi"}
 {"t": "sheerhealth", "c": "Sheer Health"}
 {"t": "shelf", "c": "Shelf"}
 {"t": "shepherd", "c": "Shepherd"}
@@ -3063,6 +3247,9 @@
 {"t": "sift", "c": "Sift"}
 {"t": "siftstack", "c": "Sift"}
 {"t": "siftwell-analytics", "c": "Siftwell"}
+{"t": "signal-ai", "c": "Signal AI"}
+{"t": "signalfisher", "c": "SignalFisher"}
+{"t": "signalwire", "c": "SignalWire, Inc."}
 {"t": "SigNoz", "c": "SigNoz"}
 {"t": "sigp", "c": "Sigma Prime"}
 {"t": "silnahealth.com", "c": "Silna Health"}
@@ -3097,6 +3284,7 @@
 {"t": "skr-reisen", "c": "SKR Reisen GmbH"}
 {"t": "skydio", "c": "Skydio"}
 {"t": "Skydropx", "c": "Skydropx"}
+{"t": "skyecosystem", "c": "Sky Frontier Foundation"}
 {"t": "skyflow", "c": "Skyflow"}
 {"t": "skylink", "c": "SkyLink"}
 {"t": "skylo", "c": "Skylo Technologies"}
@@ -3125,6 +3313,7 @@
 {"t": "snowball", "c": "Snowball"}
 {"t": "snowflake", "c": "Snowflake"}
 {"t": "Snyk", "c": "Snyk"}
+{"t": "sobek-ai", "c": "Sobek AI"}
 {"t": "socialscout", "c": "Social Scout"}
 {"t": "socket", "c": "Socket"}
 {"t": "socure", "c": "Socure"}
@@ -3133,6 +3322,7 @@
 {"t": "sola", "c": "Sola"}
 {"t": "sola-insurance", "c": "Sola Insurance"}
 {"t": "solace", "c": "Solace Health"}
+{"t": "solanalabs", "c": "Solana Labs"}
 {"t": "solcoa", "c": "Solcoa Industries"}
 {"t": "solidgate", "c": "Solidgate"}
 {"t": "solidroad", "c": "Solidroad"}
@@ -3154,12 +3344,14 @@
 {"t": "sonio", "c": "Sonio"}
 {"t": "sophos", "c": "Sophos"}
 {"t": "sorare", "c": "Sorare"}
+{"t": "sorcerer", "c": "Sorcerer Corporation"}
 {"t": "sosafe", "c": "SoSafe"}
 {"t": "soshallwe", "c": "So Shall We"}
 {"t": "soterinsure", "c": "Soter Insure"}
 {"t": "sound-ventures", "c": "Sound Ventures"}
 {"t": "sound.xyz", "c": "Sound.xyz"}
 {"t": "sourcedev", "c": "source.dev"}
+{"t": "sourgum", "c": "Sourgum"}
 {"t": "southgeeks", "c": "South Geeks"}
 {"t": "sovra", "c": "SOVRA"}
 {"t": "spaak", "c": "Spaak Technologies"}
@@ -3191,7 +3383,9 @@
 {"t": "Sphinx", "c": "Sphinx"}
 {"t": "spikelabs", "c": "Spike Labs"}
 {"t": "spiral", "c": "Spiral"}
+{"t": "spiritus", "c": "Spiritus Technologies, PBC"}
 {"t": "splitmetrics", "c": "SplitMetrics"}
+{"t": "splose", "c": "splose"}
 {"t": "spotdraft", "c": "SpotDraft"}
 {"t": "spotlight", "c": "Spotlight Media"}
 {"t": "spotminders", "c": "Spotminders"}
@@ -3216,6 +3410,7 @@
 {"t": "stacks", "c": "Stacks"}
 {"t": "stand", "c": "Stand"}
 {"t": "StandardBots", "c": "Standard Bots"}
+{"t": "standardfleet", "c": "Standard Fleet"}
 {"t": "standardsubsea", "c": "Standard Subsea"}
 {"t": "StandInsurance", "c": "Stand Insurance"}
 {"t": "starbridge", "c": "Starbridge"}
@@ -3228,6 +3423,7 @@
 {"t": "stayai", "c": "Stay AI"}
 {"t": "Staycation", "c": "Staycation"}
 {"t": "Steadily", "c": "Steadily"}
+{"t": "steakhouse", "c": "Steakhouse Financial"}
 {"t": "stealth", "c": "Stealth Startup"}
 {"t": "stealth-healthtech-startup", "c": "Stealth HealthTech Startup"}
 {"t": "stedi", "c": "Stedi"}
@@ -3243,12 +3439,14 @@
 {"t": "stickermule", "c": "Sticker Mule"}
 {"t": "stigg", "c": "Stigg"}
 {"t": "stillbright", "c": "Still Bright"}
+{"t": "stndrd", "c": "STNDRD"}
 {"t": "Stora", "c": "Stora"}
 {"t": "story", "c": "Story"}
 {"t": "stotles.com", "c": "Stotles"}
 {"t": "stradahq", "c": "Strada"}
 {"t": "Straia", "c": "Straia"}
 {"t": "strala-ai", "c": "Strala"}
+{"t": "strange-loop-labs", "c": "Strange Loop Labs"}
 {"t": "strategic-growth-partners", "c": "Strategic Growth Partners"}
 {"t": "stratum-ai", "c": "Stratum AI"}
 {"t": "strava", "c": "Strava"}
@@ -3261,13 +3459,17 @@
 {"t": "stryker-digital", "c": "Stryker Digital"}
 {"t": "studson", "c": "Studson, Inc."}
 {"t": "stuut-ai", "c": "Stuut"}
+{"t": "stylus", "c": "Stylus Apparel"}
+{"t": "sublime-security", "c": "Sublime Security"}
 {"t": "subq", "c": "Subquadratic"}
+{"t": "subsets", "c": "Subsets"}
 {"t": "substack", "c": "Substack"}
 {"t": "substrate", "c": "Substrate"}
 {"t": "subtotal", "c": "Subtotal"}
 {"t": "subzero", "c": "Subzero Labs"}
 {"t": "successionai", "c": "Succession AI"}
 {"t": "succinct", "c": "Succinct Labs"}
+{"t": "sugarai", "c": "SugarAI"}
 {"t": "Suite-Studios", "c": "Suite Studios"}
 {"t": "summation", "c": "Summation"}
 {"t": "summer-robotics", "c": "Summer Robotics"}
@@ -3298,6 +3500,7 @@
 {"t": "svix", "c": "Svix"}
 {"t": "swamp-club", "c": "Swamp Club"}
 {"t": "swan", "c": "Swan"}
+{"t": "swans", "c": "Swans"}
 {"t": "swap", "c": "Swap"}
 {"t": "swarmaero", "c": "Swarm Aero"}
 {"t": "swarmer", "c": "Swarmer"}
@@ -3344,6 +3547,8 @@
 {"t": "talkiatry", "c": "Talkiatry"}
 {"t": "Talos-Trading", "c": "Talos"}
 {"t": "tamarindbio", "c": "Tamarind Bio"}
+{"t": "tamnoon", "c": "Tamnoon Inc."}
+{"t": "tamr", "c": "Tamr"}
 {"t": "tandem-health", "c": "Tandem Health"}
 {"t": "tandempv", "c": "Tandem PV"}
 {"t": "tango", "c": "Tango"}
@@ -3392,12 +3597,14 @@
 {"t": "tenderly", "c": "Tenderly"}
 {"t": "tenex", "c": "TENEX.AI"}
 {"t": "tenexlabs", "c": "Tenex"}
+{"t": "tenjin", "c": "Tenjin"}
 {"t": "tennr", "c": "Tennr"}
 {"t": "tenor", "c": "Tenor"}
 {"t": "tensec", "c": "Tensec"}
 {"t": "tensorwave", "c": "TensorWave"}
 {"t": "tentens-tech", "c": "TENTENS Tech"}
 {"t": "terac", "c": "Terac"}
+{"t": "teragenenergy", "c": "Teragen Energy"}
 {"t": "teraswitch", "c": "Teraswitch"}
 {"t": "terminal", "c": "Terminal"}
 {"t": "terminal-industries", "c": "Terminal Industries"}
@@ -3414,10 +3621,12 @@
 {"t": "teton", "c": "Teton AI"}
 {"t": "tetrix", "c": "Tetrix"}
 {"t": "tetsuwan", "c": "Tetsuwan Scientific"}
+{"t": "textla", "c": "Textla"}
 {"t": "textlayer", "c": "TextLayer"}
 {"t": "texture", "c": "Texture"}
 {"t": "teya", "c": "Teya"}
 {"t": "teza-technologies", "c": "Teza Technologies"}
+{"t": "tfc", "c": "The Forecasting Company"}
 {"t": "thaleron", "c": "Thaleron"}
 {"t": "thatgamecompany", "c": "thatgamecompany"}
 {"t": "the-exploration-company", "c": "The Exploration Company"}
@@ -3432,6 +3641,7 @@
 {"t": "theacademysf", "c": "The Horowitz Andreessen Academy"}
 {"t": "thebotcompany", "c": "The Bot Company"}
 {"t": "theflex", "c": "The Flex"}
+{"t": "theorem", "c": "Theorem Labs PBC"}
 {"t": "theori", "c": "Theori"}
 {"t": "theprimary", "c": "Primary"}
 {"t": "thera", "c": "Thera"}
@@ -3487,6 +3697,7 @@
 {"t": "top-hat", "c": "Top Hat"}
 {"t": "topline-pro", "c": "Topline Pro"}
 {"t": "toposbio", "c": "Topos Bio"}
+{"t": "tortus", "c": "TORTUS AI"}
 {"t": "tourlane", "c": "Tourlane"}
 {"t": "town", "c": "Town.com, Inc."}
 {"t": "traba", "c": "Traba"}
@@ -3512,12 +3723,14 @@
 {"t": "treeswift", "c": "Treeswift"}
 {"t": "tremendous", "c": "Tremendous"}
 {"t": "Trenchant", "c": "Trenchant"}
+{"t": "trendmd", "c": "TrendMD"}
 {"t": "trener-robotics", "c": "Trener Robotics"}
 {"t": "tribalhealthconnections", "c": "Tribal Health Connections"}
 {"t": "tribe-ai", "c": "Tribe AI"}
 {"t": "triedge-investments", "c": "TriEdge Investments"}
 {"t": "trig", "c": "Trig"}
 {"t": "triggerdev", "c": "Trigger.dev"}
+{"t": "triiodide", "c": "Triiodide"}
 {"t": "trilitech", "c": "Trilitech"}
 {"t": "trilobio", "c": "Trilobio"}
 {"t": "triomics", "c": "Triomics"}
@@ -3532,12 +3745,15 @@
 {"t": "truelogic", "c": "Truelogic"}
 {"t": "truemed", "c": "Truemed"}
 {"t": "trulioo", "c": "Trulioo"}
+{"t": "trunk", "c": "Trunk Technologies"}
 {"t": "trust-wallet", "c": "Trust Wallet"}
+{"t": "trustlab", "c": "TrustLab"}
 {"t": "trustly", "c": "Trustly"}
 {"t": "truvo", "c": "Truvo"}
 {"t": "tryalma", "c": "Alma"}
 {"t": "trychroma", "c": "Chroma"}
 {"t": "tryroam", "c": "Roam"}
+{"t": "trysend", "c": "SEND"}
 {"t": "tuesday-labs", "c": "Tuesday Labs"}
 {"t": "tunnl", "c": "Tunnl"}
 {"t": "turbolaw", "c": "TurboLaw"}
@@ -3545,6 +3761,7 @@
 {"t": "turion-space", "c": "Turion Space"}
 {"t": "turn-river", "c": "Turn/River"}
 {"t": "turnkey", "c": "Turnkey"}
+{"t": "turnstile", "c": "Turnstile"}
 {"t": "turquoise-health", "c": "Turquoise Health"}
 {"t": "tutor-intelligence", "c": "Tutor Intelligence"}
 {"t": "twelve", "c": "Twelve"}
@@ -3556,6 +3773,7 @@
 {"t": "tycho-ai", "c": "Tycho.AI"}
 {"t": "typesafe-ai", "c": "TypeSafe AI"}
 {"t": "Uberall", "c": "Uberall"}
+{"t": "udisc", "c": "UDisc"}
 {"t": "uforce", "c": "UFORCE"}
 {"t": "UHP-UnlockHumanPotential", "c": "UHP"}
 {"t": "uipath", "c": "UiPath"}
@@ -3580,6 +3798,7 @@
 {"t": "Unlearn", "c": "Unlearn"}
 {"t": "unlikelyai", "c": "UnlikelyAI"}
 {"t": "unlimitedindustries", "c": "Unlimited"}
+{"t": "unmind", "c": "Unmind"}
 {"t": "unstructured", "c": "Unstructured"}
 {"t": "unto-labs", "c": "Unto Labs"}
 {"t": "Unwrap", "c": "Unwrap"}
@@ -3611,6 +3830,7 @@
 {"t": "valstad", "c": "Valstad"}
 {"t": "valthos", "c": "Valthos"}
 {"t": "vandenboomassociates", "c": "van den Boom & Associates"}
+{"t": "vanilla", "c": "Vanilla"}
 {"t": "vanishid", "c": "VanishID"}
 {"t": "vanna-health-inc", "c": "Vanna Health"}
 {"t": "vanta", "c": "Vanta"}
@@ -3625,18 +3845,21 @@
 {"t": "vClusterLabs", "c": "vCluster Labs"}
 {"t": "vea-connect", "c": "VEA Connect"}
 {"t": "vector", "c": "Vector"}
+{"t": "VectorSolutions", "c": "Vector Solutions"}
 {"t": "veda", "c": "Veda Tech Labs Inc"}
 {"t": "veeda-ai", "c": "Veeda AI"}
 {"t": "veezu", "c": "Veezu"}
 {"t": "vega", "c": "Vega"}
 {"t": "vegatech", "c": "Vega"}
 {"t": "veho-tech-inc", "c": "Veho"}
+{"t": "veliu", "c": "Veliu"}
 {"t": "velocfo", "c": "VeloCFO"}
 {"t": "velocity", "c": "Velocity"}
 {"t": "venatus.com", "c": "Venatus"}
 {"t": "vend-park", "c": "Vend Park"}
 {"t": "vendelux", "c": "Vendelux"}
 {"t": "venn", "c": "Venn"}
+{"t": "verahealth", "c": "Vera Health"}
 {"t": "verge-labs", "c": "Verge Labs"}
 {"t": "verint", "c": "Verint"}
 {"t": "verisoul", "c": "Verisoul"}
@@ -3647,6 +3870,7 @@
 {"t": "verticalsemi", "c": "Vertical Semiconductor"}
 {"t": "vertice", "c": "Vertice"}
 {"t": "verto", "c": "Verto"}
+{"t": "vesoma", "c": "Vesoma"}
 {"t": "vessl-ai", "c": "VESSL AI"}
 {"t": "vesta", "c": "Vesta Innovations Inc."}
 {"t": "Vetcove", "c": "Vetcove"}
@@ -3709,6 +3933,7 @@
 {"t": "vultr", "c": "Vultr"}
 {"t": "vyn", "c": "Vyn"}
 {"t": "vynca", "c": "Vynca"}
+{"t": "wabi", "c": "Wabi, Inc."}
 {"t": "wafer", "c": "Wafer"}
 {"t": "wagmo", "c": "Wagmo"}
 {"t": "wallbit", "c": "Wallbit"}
@@ -3723,6 +3948,7 @@
 {"t": "waystation", "c": "Waystation AI"}
 {"t": "wayve", "c": "Wayve"}
 {"t": "wealth-com", "c": "Wealth.com"}
+{"t": "wealthbox", "c": "Wealthbox, LLC"}
 {"t": "wealthsimple", "c": "Wealthsimple Technologies"}
 {"t": "wearebeyondsports", "c": "Beyond Sports"}
 {"t": "weave", "c": "Weave"}
@@ -3730,6 +3956,7 @@
 {"t": "weave-os", "c": "Weave"}
 {"t": "weaviate", "c": "Weaviate"}
 {"t": "webai", "c": "webAI"}
+{"t": "webflow", "c": "Webflow"}
 {"t": "webfx", "c": "WebFX"}
 {"t": "weekend", "c": "Weekend"}
 {"t": "welborne-garage", "c": "Welborn Garage"}
@@ -3832,6 +4059,7 @@
 {"t": "zenos", "c": "Zenos"}
 {"t": "zero", "c": "Zero RFI"}
 {"t": "Zeromark", "c": "ZeroMark, Inc."}
+{"t": "zettabyte-space", "c": "Zettabyte"}
 {"t": "ziina", "c": "Ziina"}
 {"t": "zilch", "c": "Zilch"}
 {"t": "zip", "c": "Zip"}

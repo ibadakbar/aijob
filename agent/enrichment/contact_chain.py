@@ -25,6 +25,15 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 from agent.activity_log import found_contact, reading
+from agent.enrichment.website_finder import (
+    find_website,
+    host_in,
+    is_directory_host,
+    is_foreign_email,
+    pick_company_link,
+    search_domain_emails,
+    valid_company_site,
+)
 from agent.models.opportunity import OpportunityRecord, now_iso
 from agent.quality.contact_ladder import (
     extract_published_phone,
@@ -92,6 +101,14 @@ _SKIP_HOST_PARTS = (
     "indiehackers.com",
     "producthunt.com",
     "guru.com",
+    "remoteok.com",
+    "remoteok.io",
+    "arbeitnow.com",
+    "betalist.com",
+    "gstatic.com",
+    "googleapis.com",
+    "sifted.eu",
+    "wamda.com",
     # news sites (funding articles) — their own contact pages are not the startup's
     "techcrunch.com",
     "crunchbase.com",
@@ -124,6 +141,11 @@ _FAKE_LOCAL = {
     "eeo",
     "compliance",
 }
+# Inboxes for privacy / legal / security / abuse requests: never a sales or hiring contact
+_NOT_FOR_OUTREACH = re.compile(
+    r"(privacy|gdpr|dpo\b|^dpo|datenschutz|dataprotection|data-protection|legal|abuse|security|"
+    r"supportability|unsubscribe|bounce|mailer-daemon|postmaster|compliance|whistle|dmca|copyright)"
+)
 _FAKE_DOMAINS = {
     "example.com",
     "example.org",
@@ -317,7 +339,7 @@ def _host_ok(url: str) -> bool:
         return False
     if not host:
         return False
-    return not any(part in host for part in _SKIP_HOST_PARTS)
+    return not host_in(host, _SKIP_HOST_PARTS)
 
 
 def _homepage(url: str) -> str:
@@ -339,10 +361,12 @@ def _same_host(a: str, b: str) -> bool:
 
 def _clean_email(email: str) -> str:
     e = (email or "").strip().lower().rstrip(".,;:)")
+    # JSON-escaped markup glued to the address: "\u003ehelp@x.com" -> "help@x.com"
+    e = re.sub(r"^(?:\\?u00[0-9a-f]{2})+", "", e)
     if not e or not is_valid_email_format(e):
         return ""
     local, _, domain = e.partition("@")
-    if local.split("+")[0] in _FAKE_LOCAL:
+    if local.split("+")[0] in _FAKE_LOCAL or _NOT_FOR_OUTREACH.search(local):
         return ""
     if domain in _FAKE_DOMAINS or domain.endswith(".example"):
         return ""
@@ -441,6 +465,10 @@ _LINK_PRIORITY = (
     ("job", 5),
 )
 # Fallback guesses, best first (only used after the site's own links)
+_LEGAL_PATH = re.compile(
+    r"(?i)(privacy|datenschutz|terms|legal|cookie|gdpr|dsgvo|agb|conditions|policy|disclaimer)"
+)
+
 _GUESS_PATHS = (
     "/contact", "/impressum", "/imprint", "/about", "/team", "/contact-us", "/about-us",
     "/legal", "/privacy", "/privacy-policy", "/datenschutz", "/terms", "/company",
@@ -488,13 +516,33 @@ def _contact_page_urls(home: str, html: str, *, limit: int = 6) -> list[str]:
     return out
 
 
+def clear_foreign_contacts(rec: OpportunityRecord) -> list[str]:
+    """Drop a platform's own email / a directory or CDN host saved as the company's."""
+    fixed: list[str] = []
+    if rec.contact_email and is_foreign_email(rec.contact_email):
+        fixed.append(f"email {rec.contact_email}")
+        rec.contact_email = ""
+        rec.email_status = ""
+    if rec.company_website and not valid_company_site(rec.company_website):
+        fixed.append(f"website {rec.company_website}")
+        rec.company_website = ""
+    return fixed
+
+
 def enrich_record_contact_chain(
     rec: OpportunityRecord,
     *,
     max_pages: int = 6,
     timeout: int = _TIMEOUT,
+    allow_search: bool = False,
 ) -> dict[str, Any]:
-    """Mutate ``rec`` with published contacts found via public page chain."""
+    """Mutate ``rec`` with published contacts found via public page chain.
+
+    ``allow_search``: when the company's site is unknown, or the site shows no
+    email, look it up with a web search (domain must match the name; only
+    addresses on the company's own domain are kept).
+    """
+    cleared = clear_foreign_contacts(rec)
     before = {
         "email": rec.contact_email or "",
         "phone": getattr(rec, "contact_phone", "") or "",
@@ -502,8 +550,19 @@ def enrich_record_contact_chain(
         "linkedin": rec.linkedin_url or "",
     }
     # Skip if already has strong contact
-    if before["email"] and (before["phone"] or before["whatsapp"]):
+    if rec.contact_email and (before["phone"] or before["whatsapp"]):
         return {"ok": True, "skipped": True, "reason": "already_has_contacts", "pages": 0}
+
+    # The company's own site first: a directory / news page lists other people's contacts
+    site_how = ""
+    if not rec.company_website and (rec.company or "").strip():
+        site, site_how = find_website(
+            rec.company or "", rec.source_url or "", allow_search=allow_search
+        )
+        if site:
+            rec.company_website = site
+        else:
+            site_how = ""
 
     seeds = _candidate_urls(rec)
     # Founder / client's own published emails: GitHub, HN/Reddit bios, Product Hunt,
@@ -519,10 +578,12 @@ def enrich_record_contact_chain(
         if s not in seeds:
             seeds.append(s)
     if not seeds and not founder.get("emails"):
-        return {"ok": True, "skipped": True, "reason": "no_public_url", "pages": 0}
+        return {"ok": True, "skipped": True, "reason": "no_public_url", "pages": 0,
+                "changed": bool(cleared)}
 
     pages_fetched = 0
     all_text: list[str] = []
+    phone_texts: list[str] = []  # the company's own pages, minus privacy / legal / terms
     chain_urls: list[str] = []
     home = ""
 
@@ -537,6 +598,12 @@ def enrich_record_contact_chain(
                 pages_fetched += 1
                 chain_urls.append(_f or seed)
                 all_text.append(_strip_html(html))
+                named_link = pick_company_link(html, seed, company)
+                if named_link:
+                    expanded.append(named_link)
+                    if not rec.company_website:
+                        rec.company_website = named_link
+                    continue
                 for m in re.finditer(
                     r'(?i)href=["\'](https?://(?!(?:www\.)?ycombinator\.com|bookface-static)[^"\']+)["\']',
                     html,
@@ -559,7 +626,7 @@ def enrich_record_contact_chain(
                         )
                     ):
                         continue
-                    if not _host_ok(cand):
+                    if not _host_ok(cand) or is_directory_host(cand):
                         continue
                     home_c = _homepage(cand)
                     if not home_c:
@@ -580,6 +647,7 @@ def enrich_record_contact_chain(
         pages_fetched += 1
         chain_urls.append(final or seed)
         all_text.append(_strip_html(html))
+        phone_texts.append(all_text[-1])
         home = _homepage(final or seed)
         if home and not rec.company_website:
             rec.company_website = home.rstrip("/")
@@ -595,21 +663,36 @@ def enrich_record_contact_chain(
             pages_fetched += 1
             chain_urls.append(f2 or page)
             all_text.append(_strip_html(h2))
+            if not _LEGAL_PATH.search(urlparse(f2 or page).path or ""):
+                phone_texts.append(all_text[-1])
             time.sleep(0.35)  # polite
         if pages_fetched >= 2:
             break
 
     all_text.extend(founder.get("texts") or [])
+    phone_texts.extend(founder.get("texts") or [])
     chain_urls.extend(u for u in (founder.get("urls") or []) if u)
     if not all_text and not founder.get("emails"):
-        return {"ok": True, "skipped": False, "reason": "fetch_empty", "pages": 0}
+        return {"ok": True, "skipped": False, "reason": "fetch_empty", "pages": 0,
+                "changed": bool(cleared or site_how)}
 
     blob = "\n".join(all_text)
     emails = _emails_from_text(blob)
     for fe, _where in founder.get("emails") or []:
         if fe not in emails:
             emails.append(fe)
-    phone = extract_published_phone(blob)
+    # A job board's / directory's / news site's own address is never the client's
+    emails = [e for e in emails if not is_foreign_email(e)]
+    # Site shows no address: look for one published elsewhere on the company's own domain
+    searched = False
+    if not emails and allow_search and rec.company_website:
+        site_dom = (urlparse(rec.company_website).hostname or "").lower().removeprefix("www.")
+        emails = [e for e in (_clean_email(x) for x in search_domain_emails(site_dom, rec.company or "")) if e]
+        searched = bool(emails)
+        if searched:
+            chain_urls.append(f"web search @{site_dom}")
+    # Privacy / terms pages quote regulators' and processors' numbers: never the client's phone
+    phone = extract_published_phone("\n".join(t for t in phone_texts if t)) if phone_texts else ""
     wa = extract_published_whatsapp(blob)
     if not wa and phone and re.search(r"(?i)whats?\s*app", blob):
         wa = normalize_whatsapp(phone)
@@ -663,7 +746,7 @@ def enrich_record_contact_chain(
                 email = bucket[0]
                 break
 
-    changed = person_found
+    changed = person_found or bool(cleared) or bool(site_how)
     if email and not rec.contact_email:
         rec.contact_email = email
         rec.email_status = "PUBLIC_UNVERIFIED"
@@ -690,6 +773,10 @@ def enrich_record_contact_chain(
             whatsapp=getattr(rec, "contact_whatsapp", "") or "",
         )
         note = "contact_chain=" + ",".join(chain_urls[:4])
+        if site_how:
+            note += f"; website_via={site_how}"
+        if cleared:
+            note += "; cleared=" + ",".join(cleared)
         if rec.evidence:
             if "contact_chain=" not in rec.evidence:
                 rec.evidence = f"{rec.evidence} | {note}"[:800]
@@ -711,16 +798,26 @@ def enrich_record_contact_chain(
     }
 
 
+_CLIENT_TYPES = ("client", "founder", "agency", "company")
+
+
 def run_contact_chain_enrichment(
     store: ExcelStore | None = None,
     *,
     limit: int = 25,
     only_missing: bool = True,
     workers: int = 6,
-    types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter"),
+    types: tuple[str, ...] = ("client", "job", "contract", "founder", "agency", "recruiter", "company"),
     linkedin_lookups: int = 8,
+    client_limit: int = 30,
+    search_budget: int = 15,
 ) -> dict[str, Any]:
-    """Enrich Excel rows missing email/phone via public page chain."""
+    """Enrich Excel rows missing email/phone via public page chain.
+
+    ``client_limit`` rows of each run are reserved for client-side leads (they
+    are the ones messaged by email); ``search_budget`` of those may use a web
+    search to find the company's site or an address on its domain.
+    """
     store = store or ExcelStore()
     store.ensure_workbook()
     rows = store.load_all_opportunities()
@@ -732,7 +829,7 @@ def run_contact_chain_enrichment(
             continue
         if (r.status or "").lower() in ("expired", "closed", "rejected", "withdrawn"):
             continue
-        has_email = bool(r.contact_email)
+        has_email = bool(r.contact_email) and not is_foreign_email(r.contact_email)
         has_phone = bool(getattr(r, "contact_phone", ""))
         has_wa = bool(getattr(r, "contact_whatsapp", ""))
         if only_missing and has_email:
@@ -740,7 +837,8 @@ def run_contact_chain_enrichment(
         if _recently_tried(tried, r.id):
             continue
         seeds = _candidate_urls(r)
-        if not seeds:
+        client_side = otype in _CLIENT_TYPES
+        if not seeds and not (client_side and (r.company or "").strip()):
             continue
         score = 0
         if r.company_website and _host_ok(r.company_website):
@@ -753,7 +851,11 @@ def run_contact_chain_enrichment(
         score += {"A": 4, "B": 2}.get((r.grade or "").strip(), 0)
         ranked.append((score, r))
     ranked.sort(key=lambda x: x[0], reverse=True)
-    candidates = [r for _s, r in ranked[:limit]]
+    clients = [r for _s, r in ranked if (r.opportunity_type or "").lower() in _CLIENT_TYPES]
+    reserved = clients[: max(0, min(client_limit, limit))]
+    taken = {id(r) for r in reserved}
+    candidates = reserved + [r for _s, r in ranked if id(r) not in taken][: max(0, limit - len(reserved))]
+    may_search = {id(r) for r in reserved[: max(0, search_budget)]}
 
     enriched = 0
     changed_rows: list[OpportunityRecord] = []
@@ -762,7 +864,7 @@ def run_contact_chain_enrichment(
     # Each record is only touched by its own worker; results are merged here, single-threaded.
     def _work(rec: OpportunityRecord) -> tuple[OpportunityRecord, dict[str, Any] | None, str]:
         try:
-            return rec, enrich_record_contact_chain(rec), ""
+            return rec, enrich_record_contact_chain(rec, allow_search=id(rec) in may_search), ""
         except Exception as exc:  # noqa: BLE001
             return rec, None, str(exc)
 
@@ -826,4 +928,48 @@ def run_contact_chain_enrichment(
         "linkedin_found": li_found,
         "upsert": upsert,
         "samples": details[:15],
+    }
+
+
+def repair_foreign_contacts(store: ExcelStore | None = None, *, apply: bool = False) -> dict[str, Any]:
+    """Clear platform emails (x@remoteok.com) and directory / CDN hosts saved as a
+    company's website, on every row; cleared client rows are retried next cycle.
+
+    Dry run unless ``apply``; writing backs the workbook up first.
+    """
+    store = store or ExcelStore()
+    store.ensure_workbook()
+    updates: dict[str, dict[str, Any]] = {}
+    by_domain: dict[str, int] = {}
+    examples: list[str] = []
+    for r in store.load_all_opportunities():
+        fields: dict[str, Any] = {}
+        bad_inbox = bool(r.contact_email) and "@" in r.contact_email and not _clean_email(r.contact_email)
+        if r.contact_email and (is_foreign_email(r.contact_email) or bad_inbox):
+            dom = r.contact_email.rsplit("@", 1)[-1].lower() if not bad_inbox else "not-for-outreach inbox"
+            by_domain[dom] = by_domain.get(dom, 0) + 1
+            fields["Contact Email"] = ""
+            fields["Email Status"] = ""
+        if r.company_website and not valid_company_site(r.company_website):
+            host = (urlparse(r.company_website).hostname or r.company_website).lower()
+            by_domain[f"site:{host}"] = by_domain.get(f"site:{host}", 0) + 1
+            fields["Company Website"] = ""
+        if fields:
+            fields["Notes"] = "contact_repair: cleared platform email/website"
+            updates[r.id] = fields
+            if len(examples) < 10:
+                examples.append(f"{r.company}: {r.contact_email or ''} {r.company_website or ''}".strip())
+    written = 0
+    if apply and updates:
+        written = store.bulk_update_fields(updates, history_summary="clear platform emails / websites")
+        tried = _load_tried()
+        for rid in updates:
+            tried.pop(rid, None)  # look these up again on the next enrichment cycle
+        _save_tried(tried)
+    return {
+        "applied": apply,
+        "rows": len(updates),
+        "written": written,
+        "by_domain": dict(sorted(by_domain.items(), key=lambda kv: -kv[1])),
+        "examples": examples,
     }

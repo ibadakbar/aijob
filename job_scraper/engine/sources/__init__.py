@@ -20,6 +20,8 @@ from .landingjobs import LandingJobsSource
 from .lever import LeverSource
 from .personio import PersonioSource
 from .recruitee import RecruiteeSource
+from .pinpoint import PinpointSource
+from .homerun import HomerunSource
 from .remoteok import RemoteOKSource
 from .smartrecruiters import SmartRecruitersSource
 from .stubs import EURES_STUB, RELOCATE_ME_STUB, WELLFOUND_STUB
@@ -38,6 +40,8 @@ LIVE_SOURCES = {
     "teamtailor": TeamtailorSource,
     "smartrecruiters": SmartRecruitersSource,
     "recruitee": RecruiteeSource,
+    "pinpoint": PinpointSource,
+    "homerun": HomerunSource,
     "landingjobs": LandingJobsSource,
     "jobspy": JobSpyBoardsSource,
     "remoteok": RemoteOKSource,
@@ -78,6 +82,8 @@ __all__ = [
     "TeamtailorSource",
     "SmartRecruitersSource",
     "RecruiteeSource",
+    "PinpointSource",
+    "HomerunSource",
     "LandingJobsSource",
     "JobSpyBoardsSource",
     "RemoteOKSource",

@@ -232,6 +232,60 @@ def classify_tier(title: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# Stack check: a generic title ("Software Engineer") must show the stack in the JD
+# --------------------------------------------------------------------------
+
+# One of these anywhere is enough: they name the profile's own frontend stack.
+_STACK_STRONG = re.compile(
+    r"(?<![A-Za-z0-9])(react(?:\.?js)?|next\.?js|react\s+native|mern|shopify)(?![A-Za-z0-9])",
+    re.I,
+)
+# Two different ones of these are needed: each alone is too common to prove a fit.
+_STACK_WEAK = re.compile(
+    r"(?<![A-Za-z0-9])(typescript|javascript|node(?:\.?js)?|express(?:\.js)?|vue(?:\.?js)?|angular|"
+    r"full[\s-]?stack|front[\s-]?end)(?![A-Za-z0-9])",
+    re.I,
+)
+# Below this many characters of JD there is too little to judge: keep and label.
+STACK_MIN_BODY = 200
+
+
+def _weak_key(term: str) -> str:
+    t = re.sub(r"[\s.-]", "", term.lower())
+    return t[:-2] if t.endswith("js") and t not in ("js",) else t
+
+
+def stack_verdict(rec: OpportunityRecord) -> str:
+    """'title' | 'body' | 'unverified' | 'missing' for the profile's web stack.
+
+    A title that names the stack passes. Otherwise the JD (and the skills
+    column) must name React / Next.js / React Native / MERN / Shopify, or two
+    different web-stack terms (TypeScript, Node, full-stack, ...). A JD too
+    short to read is 'unverified', never a drop.
+    """
+    title = rec.role_or_title or ""
+    if _STACK_STRONG.search(title):
+        return "title"
+    body = f"{rec.description or ''} {rec.required_skills or ''}"
+    if len(body.strip()) < STACK_MIN_BODY:
+        return "unverified"
+    if _STACK_STRONG.search(body):
+        return "body"
+    weak = {_weak_key(m.group(1)) for m in _STACK_WEAK.finditer(f"{title} {body}")}
+    return "body" if len(weak) >= 2 else "missing"
+
+
+def profile_is_web_stack(prof: Any) -> bool:
+    """True when the profile's skills / titles name the web stack the check looks for."""
+    blob = " ".join(
+        list(getattr(prof, "skills", []) or [])
+        + list(getattr(prof, "target_titles", []) or [])
+        + list(getattr(prof, "keywords", []) or [])
+    )
+    return bool(_STACK_STRONG.search(blob))
+
+
+# --------------------------------------------------------------------------
 # Years of experience the JD asks for
 # --------------------------------------------------------------------------
 

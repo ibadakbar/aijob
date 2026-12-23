@@ -34,6 +34,7 @@ quality:
   # employment types and salary floors come from the active workspace profile.
   screening:
     agency_mode: flag      # flag = keep + note + lower fit; skip = drop agency posts
+    stack_check: true      # generic titles ("Software Engineer") must name React/Next/TS/Node in the JD
     years_drop_above: 3    # drop when the JD asks >= profile years + this (else label "above band")
     agencies: []           # extra staffing agencies to flag, e.g. ["Some Recruiting Ltd"]
   # Recheck Path C ("maybe") and thin rows against the full job page
@@ -93,6 +94,7 @@ engines:
     enabled: true
     discover: true
     limit: 150
+    contact_searches_per_run: 10  # new client leads per hunt that may web-search a site / email
     max_post_age_days: 2  # "need a developer" posts (Facebook groups, LinkedIn, X, Reddit, HN, Shopify forum): keep only this fresh; undated = dropped
     public_boards: true   # HN + RemoteOK + Remotive (not Upwork/Fiverr — those need login)
     sources:              # extra FREE client sources (public pages / public APIs only)
@@ -106,7 +108,13 @@ engines:
       first_hires: true     # startups hiring their first marketer/ops/sales person (no dev team yet)
       github_bounties: true # paid Algora bounties on GitHub issues, TS/JS, $100+ (every 12h)
       web_posts: true       # X, LinkedIn posts (+ new-CTO / team-building signals), Indie Hackers, Product Hunt, Facebook groups, Contra, PeoplePerHour, Guru via free web search
+      osm_businesses: true  # OpenStreetMap shops/clinics/restaurants with a phone but no website (daily, 2 cities)
       craigslist: false     # opt-in: Craigslist restricts automated access
+    osm:                  # agent/discovery/clients/osm_businesses.py
+      # Germany (berlin, munich) is left out on purpose: cold calls/messages to businesses there need consent
+      cities: [karachi, lahore, riyadh, sydney, auckland, islamabad, jeddah, melbourne, wellington]
+      cities_per_run: 2
+      per_city: 30          # new businesses saved per city per run (social-media sellers and shops first)
     # Today's Clients page: strict shortlist (agent/quality/client_focus.py)
     focus:
       countries: [PK, DE, SA, AU, NZ]   # ranked first in the shortlist and in contact lookups
@@ -132,6 +140,8 @@ engines:
     enabled: true
     limit: 60             # rows per enrichment cycle (fetched in parallel)
     contact_chain: true   # public pages only: site → /contact /about /team
+    client_limit: 30      # of those rows, this many reserved for client leads (messaged by email)
+    search_budget: 15     # client rows per cycle that may web-search the company's site / "@domain" emails
 
 rate_limits:
   default_requests_per_minute: 8

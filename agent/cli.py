@@ -97,6 +97,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Public contact-chain: site → /contact /about /team → published email/phone/WhatsApp",
     )
     p_enrich.add_argument("--limit", type=int, default=20, help="Max rows to enrich this run")
+    p_enrich.add_argument("--clients", type=int, default=None, help="Rows reserved for client leads")
+    p_enrich.add_argument("--search", type=int, default=None, help="Client rows that may web-search")
+    p_fix = sub.add_parser(
+        "fix-contacts",
+        help="Clear platform emails (x@remoteok.com) and directory/CDN websites (dry run unless --apply)",
+    )
+    p_fix.add_argument("--apply", action="store_true", help="Write changes (backs up first)")
     p_rs = sub.add_parser(
         "rescreen",
         help="Re-run current quality rules over stored rows (dry run unless --apply)",
@@ -356,12 +363,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "repair-found-at":
         print(json.dumps(store.repair_found_at_times(), indent=2))
         return 0
+    if args.cmd == "fix-contacts":
+        from agent.enrichment.contact_chain import repair_foreign_contacts
+
+        print(json.dumps(repair_foreign_contacts(store, apply=bool(args.apply)), indent=2, ensure_ascii=False))
+        return 0
     if args.cmd == "enrich-contacts":
         from agent.enrichment.contact_chain import run_contact_chain_enrichment
 
         print(
             json.dumps(
-                run_contact_chain_enrichment(store, limit=int(args.limit)),
+                run_contact_chain_enrichment(
+                    store,
+                    limit=int(args.limit),
+                    **({"client_limit": int(args.clients)} if args.clients is not None else {}),
+                    **({"search_budget": int(args.search)} if args.search is not None else {}),
+                ),
                 indent=2,
                 default=str,
             )
